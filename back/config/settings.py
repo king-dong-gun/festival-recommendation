@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     # local apps
     'accounts',
     'festivals',
+    'community',
 ]
 
 MIDDLEWARE = [
@@ -137,7 +138,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
-# 업로드 파일 (프로필 이미지)
+# 업로드 파일 (프로필 이미지, 게시글 사진)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
