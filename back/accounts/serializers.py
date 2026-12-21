@@ -139,14 +139,24 @@ class MeSerializer(serializers.ModelSerializer):
 
     nickname = serializers.CharField(max_length=20)
     preferred_tags = tag_field(required=False)
+    # 마이페이지·헤더 표시용 개수
+    bookmark_count = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = (
             'id', 'username', 'name', 'nickname', 'email',
             'preferred_regions', 'preferred_tags', 'profile_image', 'date_joined',
+            'bookmark_count', 'review_count',
         )
         read_only_fields = ('id', 'username', 'date_joined')
+
+    def get_bookmark_count(self, user):
+        return user.bookmarks.count()
+
+    def get_review_count(self, user):
+        return user.posts.filter(category='review').count()
 
     def validate_nickname(self, nickname):
         nickname = clean_nickname(nickname)
