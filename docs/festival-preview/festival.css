@@ -136,6 +136,7 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .review .who strong{font-size:15px}
 .review .who span{color:var(--muted)}
 .review .avatar{width:34px;height:34px;font-size:14px}
+.review .avatar.p{background:linear-gradient(135deg,#b69cff,#7454e0)}
 .review .avatar.b{background:linear-gradient(135deg,#7aa2ff,#3d63dd)}
 .review .avatar.g{background:linear-gradient(135deg,#5fd3a5,#159a6c)}
 .review h3{margin:0;font-size:17px;letter-spacing:-.03em}
@@ -160,3 +161,34 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .row .status{display:inline-flex}
 .row .meta{display:flex}
 .map .pin.on{padding:3px 7px;font-size:11px}
+
+/* 비슷한 축제: 추천 이유 */
+.row .reasons{display:flex!important;flex-wrap:wrap;margin-top:6px;gap:4px}
+.row .reason{font-size:11.5px;padding:2px 7px}
+
+/* 축제 둘러보기: 지도 마커 */
+.toggle-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e1e2e8;border-radius:40px;padding:8px 14px;font-size:14px;font-weight:650;color:#555867;background:white}
+.toggle-chip svg{width:16px;height:16px}
+.toggle-chip[aria-pressed=true]{border-color:#ffc2b2;background:#fff4f0;color:#e5442a}
+.toggle-chip[aria-pressed=true] svg{fill:#ff4c4c;stroke:#ff4c4c}
+.marker-block{margin-top:26px;border:1px solid var(--line);border-radius:24px;padding:24px}
+.marker-block .block-head h2{font-size:23px}
+.marker-block .block-head p{font-size:14px;color:var(--muted);margin-top:4px}
+.kmap.big{height:440px}
+.kmap .pinm{position:absolute;display:flex;flex-direction:column;align-items:center;gap:3px;transform:translate(-50%,-100%)}
+.kmap .pinm span{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid white;box-shadow:0 2px 6px #20243640;background:#22b883}
+.kmap .pinm.up span{background:#6587fa}
+.kmap .pinm.saved span{background:var(--red)}
+.kmap .pinm.on span{width:30px;height:30px}
+.kmap .pinm.on em{display:none}  /* 고른 마커는 위에 축제 카드를 띄움 */
+.kmap .pinm em{font-style:normal;font-size:11.5px;font-weight:700;color:#30323f;background:white;border-radius:8px;padding:2px 6px;box-shadow:0 1px 4px #20243626;white-space:nowrap}
+.kmap .pop{position:absolute;width:280px;background:white;border-radius:16px;box-shadow:0 8px 26px #20243633;padding:12px;display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}
+.kmap .pop img{width:72px;height:72px;border-radius:10px;object-fit:cover}
+.kmap .pop .status{font-size:11px;padding:3px 8px;background:#e8f8f1;justify-self:start}
+.kmap .pop strong{display:block;font-size:15px;margin:4px 0 2px}
+.kmap .pop .meta{font-size:12.5px;margin:0}
+.kmap .pop .meta svg{width:12px;height:12px}
+.kmap .pop a{font-size:12.5px;font-weight:700;color:var(--peach-ink);text-decoration:none}
+.map-legend{display:flex;gap:16px;margin-top:12px;font-size:13px;color:var(--muted)}
+.map-legend span{display:inline-flex;align-items:center;gap:6px}
+.map-legend i{width:10px;height:10px;border-radius:50%}

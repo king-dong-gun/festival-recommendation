@@ -23,11 +23,22 @@
         <p class="lead">축제어때와 함께 다음 여행지를 찾아보세요.</p>
         <form class="f" data-next="home-user.html">
           <div class="section-t">기본 정보</div>
-          <label>아이디<input name="username" autocomplete="username" placeholder="영문, 숫자 4~20자"></label>
-          <label>이메일<input name="email" type="email" autocomplete="email" placeholder="example@email.com"></label>
+          <!-- 중복 확인: GET /api/accounts/check/?username= | nickname= | email= → {available, message} -->
+          <label>아이디
+            <span class="inline"><input name="username" autocomplete="username" placeholder="영문, 숫자, 밑줄(_) 4~20자" value="festival_lover"><button type="button">중복 확인</button></span>
+            <span class="ok-msg">사용할 수 있는 아이디예요.</span>
+            <span class="hint">영문, 숫자, 밑줄(_)만 쓸 수 있어요.</span>
+          </label>
+          <label>이메일
+            <span class="inline"><input name="email" type="email" autocomplete="email" placeholder="example@email.com" value="festival@example.com" aria-invalid="true"><button type="button">중복 확인</button></span>
+            <span class="err">이미 사용 중인 이메일이에요. <a href="login.html#find:id" style="color:inherit">아이디 찾기</a></span>
+          </label>
           <div class="row2">
             <label>이름<input name="name" autocomplete="name" placeholder="홍길동"></label>
-            <label>닉네임<input name="nickname" placeholder="축제러버" value="축제러버" aria-invalid="true"><span class="err">이미 사용 중인 닉네임이에요.</span></label>
+            <label>닉네임
+              <span class="inline"><input name="nickname" placeholder="20자 이내" value="축제러버" aria-invalid="true"><button type="button">중복 확인</button></span>
+              <span class="err">이미 사용 중인 닉네임이에요.</span>
+            </label>
           </div>
           <div class="row2">
             <label>비밀번호<input name="password1" type="password" autocomplete="new-password" placeholder="8자 이상"><span class="hint">아이디와 비슷하거나 숫자로만 된 비밀번호는 쓸 수 없어요.</span></label>

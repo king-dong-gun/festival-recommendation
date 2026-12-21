@@ -13,7 +13,7 @@
   <script defer src="festival.js"></script>
   <script defer src="korea-map.js"></script>
 </head>
-<!-- 지도로 보기: explore.html / 달력으로 보기: explore.html#calendar -->
+<!-- 지도로 보기: explore.html / 달력으로 보기: explore.html#calendar / 찜한 축제만: explore.html#saved -->
 <body data-view="explore" data-auth="user" data-nav="explore">
   <header></header>
   <main class="wrap">
@@ -30,6 +30,8 @@
     <div class="explore-filters">
       <div class="seg" aria-label="진행 상태"><button aria-pressed="true">전체</button><button aria-pressed="false">진행 중</button><button aria-pressed="false">예정</button></div>
       <div class="seg" aria-label="테마"><button aria-pressed="true">모든 테마</button><button aria-pressed="false">야경</button><button aria-pressed="false">겨울</button><button aria-pressed="false">먹거리</button></div>
+      <!-- 찜한 축제만: GET /api/festivals/?bookmarked=me, /api/festivals/map/?bookmarked=me (로그인 필요) -->
+      <button class="toggle-chip" id="only-saved" aria-pressed="false"><span data-icon="heart"></span>찜한 축제만</button>
     </div>
 
     <!-- 지도로 보기 -->
@@ -44,6 +46,24 @@
         <button class="more" data-href="search.html">서울 축제 모두 보기<span data-icon="right"></span></button>
       </aside>
     </div>
+
+    <!-- 고른 지역의 축제 위치: GET /api/festivals/map/?region=서울&month=2026-12 → [{id, title, lat, lng, status}] -->
+    <section class="marker-block" data-pane="map">
+      <div class="block-head">
+        <div><h2 id="marker-title">서울 축제 지도</h2><p id="marker-sub"></p></div>
+        <button class="btn-line" data-href="search.html">목록으로 보기<span data-icon="right"></span></button>
+      </div>
+      <!-- 실제 화면: Kakao Maps JS SDK 마커 + 커스텀 오버레이 (마커를 누르면 축제 카드) -->
+      <div class="kmap big" id="kmap">
+        <span class="blk" style="left:4%;top:8%;width:16%;height:20%"></span>
+        <span class="blk" style="left:24%;top:64%;width:20%;height:24%"></span>
+        <span class="blk" style="left:62%;top:6%;width:14%;height:22%"></span>
+        <span class="blk" style="left:80%;top:56%;width:16%;height:30%"></span>
+        <div class="ctrl"><i>+</i><i>−</i></div>
+        <span class="logo">kakao map</span>
+      </div>
+      <div class="map-legend"><span><i style="background:#22b883"></i>진행 중</span><span><i style="background:#6587fa"></i>예정</span><span><i style="background:var(--red)"></i>찜한 축제</span></div>
+    </section>
 
     <!-- 달력으로 보기 -->
     <div class="explore" data-pane="calendar" hidden>
@@ -95,6 +115,28 @@
       document.querySelector('[data-pane=calendar] .side-head em').textContent = picked.length + '개'
       document.getElementById('day-list').innerHTML = picked.slice(0, 5).map(row).join('')
 
+      // 축제 위치 마커 (예시 좌표: 화면 안 % 위치)
+      const onlySaved = location.hash === '#saved'
+      const SAVED = [845, 854, 856]
+      const PINS = { 850: [33, 50], 845: [50, 46], 854: [68, 58], 861: [24, 80] }
+      const shown = Object.keys(PINS).map(Number).filter(id => !onlySaved || SAVED.includes(id))
+      const kmap = document.getElementById('kmap')
+      shown.forEach(id => {
+        const f = festivals.find(x => x.id === id), [x, y] = PINS[id]
+        const cls = (SAVED.includes(id) ? ' saved' : statusOf(f) === '예정' ? ' up' : '') + (id === 845 ? ' on' : '')
+        kmap.insertAdjacentHTML('beforeend', `<div class="pinm${cls}" style="left:${x}%;top:${y}%"><em>${f.title}</em><span></span></div>`)
+      })
+      const pf = festivals.find(x => x.id === 845)
+      kmap.insertAdjacentHTML('beforeend', `<div class="pop" style="left:calc(50% - 140px);top:calc(46% - 160px)"><img src="${pf.image_url}" alt="">
+        <span><span class="status" data-status="${statusOf(pf)}">${statusOf(pf)}</span><strong>${pf.title}</strong><span class="meta">${icon('calendar')}${dates(pf)}</span><a href="detail.html">상세 보기 ›</a></span></div>`)
+      document.getElementById('marker-sub').textContent = `2026년 12월에 열리는 서울 축제 ${shown.length}개${onlySaved ? ' (찜한 축제만)' : ''}`
+      if (onlySaved) {
+        document.getElementById('only-saved').setAttribute('aria-pressed', 'true')
+        const mine = festivals.filter(f => SAVED.includes(f.id) && f.region === '서울')
+        document.querySelector('[data-pane=map] .side-head h2').innerHTML = `서울 찜한 축제 <em>${mine.length}</em>`
+        document.getElementById('region-list').innerHTML = mine.map(row).join('')
+      }
+      document.getElementById('only-saved').onclick = () => { if (!LOGGED_IN) return; location.hash = onlySaved ? '' : 'saved'; location.reload() }
       // 보기 전환
       const show = v => {
         document.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== v)
@@ -105,6 +147,7 @@
       }
       document.querySelectorAll('[data-view-btn]').forEach(b => b.onclick = () => { history.replaceState(null, '', b.dataset.viewBtn === 'map' ? '#' : '#calendar'); show(b.dataset.viewBtn) })
       show(location.hash === '#calendar' ? 'calendar' : 'map')
+      if (!LOGGED_IN) document.getElementById('only-saved').dataset.needLogin = ''
     }
   </script>
 </body>
