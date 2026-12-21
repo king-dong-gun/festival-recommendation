@@ -4,6 +4,7 @@ from datetime import date
 from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
+from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.pagination import PageNumberPagination
@@ -11,10 +12,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
+from . import recommendations
 from .models import REGIONS, Festival, Tag
-from .serializers import FestivalDetailSerializer, FestivalListSerializer, TagSerializer
+from .serializers import (
+    FestivalDetailSerializer, FestivalListSerializer, RecommendedFestivalSerializer, TagSerializer,
+)
 
 STATUSES = ('ongoing', 'upcoming', 'ended')
+MAX_RECOMMEND_LIMIT = 50
 
 
 class FestivalPagination(PageNumberPagination):
@@ -34,6 +39,19 @@ def parse_month(value):
     return first, last
 
 
+def parse_limit(request, default):
+    value = request.query_params.get('limit')
+    if value is None:
+        return default
+    try:
+        limit = int(value)
+    except ValueError:
+        limit = 0
+    if not 1 <= limit <= MAX_RECOMMEND_LIMIT:
+        raise ValidationError({'limit': f'1~{MAX_RECOMMEND_LIMIT} 사이의 숫자를 입력해 주세요.'})
+    return limit
+
+
 class FestivalViewSet(ReadOnlyModelViewSet):
     """
     GET /api/festivals/       축제 목록
@@ -44,6 +62,7 @@ class FestivalViewSet(ReadOnlyModelViewSet):
         ?status=   ongoing(진행 중) / upcoming(예정) / ended(종료)
         ?page=, ?page_size=
     GET /api/festivals/<id>/  축제 상세
+    GET /api/festivals/<id>/similar/?limit=  비슷한 축제 (지역·테마 기준, 기본 6개)
     """
 
     pagination_class = FestivalPagination
@@ -58,6 +77,13 @@ class FestivalViewSet(ReadOnlyModelViewSet):
         if self.action == 'retrieve':
             return FestivalDetailSerializer
         return FestivalListSerializer
+
+    @action(detail=True, methods=['get'])
+    def similar(self, request, pk=None):
+        festival = self.get_object()
+        limit = parse_limit(request, default=6)
+        results = recommendations.similar(festival, timezone.localdate(), limit)
+        return Response(RecommendedFestivalSerializer(results, many=True).data)
 
     def get_queryset(self):
         queryset = Festival.objects.prefetch_related('tags').order_by('start_date', 'id')
@@ -112,3 +138,25 @@ class RegionListView(APIView):
 
     def get(self, request):
         return Response(REGIONS)
+
+
+class RecommendationView(APIView):
+    """
+    GET /api/recommendations/?limit=  맞춤 추천 (기본 12개)
+        로그인 + 선호 지역·테마가 있으면 선호 기준, 아니면 개최 시기 기준.
+    """
+
+    def get(self, request):
+        user = request.user
+        pref = recommendations.Preference()
+        if user.is_authenticated:
+            pref = recommendations.Preference(
+                regions=list(user.preferred_regions or []),
+                tag_ids=set(user.preferred_tags.values_list('id', flat=True)),
+            )
+        limit = parse_limit(request, default=12)
+        results = recommendations.recommend(pref, timezone.localdate(), limit)
+        return Response({
+            'personalized': not pref.is_empty,
+            'results': RecommendedFestivalSerializer(results, many=True).data,
+        })
