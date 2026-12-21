@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>회원가입 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+</head>
+<body class="subpage" data-auth="guest">
+  <header></header>
+  <main class="auth wide">
+    <div class="art">
+      <h2>좋아하는 지역과 테마를 고르면<br>딱 맞는 축제를 골라 드려요</h2>
+      <p>선호 지역·테마는 가입 후 마이페이지에서 언제든 바꿀 수 있어요.</p>
+    </div>
+    <div class="panel">
+      <div class="box">
+        <h1>회원가입</h1>
+        <p class="lead">축제어때와 함께 다음 여행지를 찾아보세요.</p>
+        <form class="f" data-next="home-user.html">
+          <div class="section-t">기본 정보</div>
+          <label>아이디<input name="username" autocomplete="username" placeholder="영문, 숫자 4~20자"></label>
+          <label>이메일<input name="email" type="email" autocomplete="email" placeholder="example@email.com"></label>
+          <div class="row2">
+            <label>이름<input name="name" autocomplete="name" placeholder="홍길동"></label>
+            <label>닉네임<input name="nickname" placeholder="축제러버" value="축제러버" aria-invalid="true"><span class="err">이미 사용 중인 닉네임이에요.</span></label>
+          </div>
+          <div class="row2">
+            <label>비밀번호<input name="password1" type="password" autocomplete="new-password" placeholder="8자 이상"><span class="hint">아이디와 비슷하거나 숫자로만 된 비밀번호는 쓸 수 없어요.</span></label>
+            <label>비밀번호 확인<input name="password2" type="password" autocomplete="new-password" placeholder="한 번 더 입력"></label>
+          </div>
+
+          <div class="section-t">선호 지역 <small id="region-count"></small></div>
+          <div class="chips" data-region-chips="me" data-counter="region-count" aria-label="선호 지역 (최대 3개)"></div>
+
+          <div class="section-t">선호 테마 <small id="theme-count"></small></div>
+          <div class="theme-pick" data-theme-chips="me" data-counter="theme-count" aria-label="선호 테마 (최대 3개)"></div>
+
+          <div class="section-t">약관 동의</div>
+          <div class="agree">
+            <label class="all"><input type="checkbox" id="agree-all">전체 동의</label>
+            <label><input type="checkbox"><span class="req">[필수]</span>이용약관 동의<span class="view">보기</span></label>
+            <label><input type="checkbox"><span class="req">[필수]</span>개인정보 수집·이용 동의<span class="view">보기</span></label>
+          </div>
+
+          <button class="primary" type="submit">가입하고 맞춤 추천 받기</button>
+        </form>
+        <p class="sub-link">이미 회원이신가요?<a href="login.html">로그인</a></p>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>축제어때 | 전국 지역 축제 가이드</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
   <script defer src="data.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="app.js"></script>
@@ -16,9 +17,12 @@
       <nav aria-label="메인 메뉴">
         <button data-page="home">홈</button>
         <button data-page="search">축제 찾기</button>
-        <button data-page="calendar">축제 달력</button>
+        <button data-page="calendar">축제 둘러보기</button>
       </nav>
-      <button class="saved" data-page="saved"><span data-icon="heart"></span>찜한 축제<b hidden></b></button>
+      <div class="acct">
+        <button class="saved" data-page="saved"><span data-icon="heart"></span>찜한 축제<b hidden></b></button>
+        <button class="login-btn" onclick="location.href='login.html'">로그인</button>
+      </div>
     </div>
   </header>
   <main>

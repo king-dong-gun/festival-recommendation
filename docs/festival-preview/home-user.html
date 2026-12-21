@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>축제어때 | 로그인 후 홈</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+</head>
+<body data-view="home" data-auth="user" data-nav="home">
+  <header></header>
+  <main>
+    <section class="hero me">
+      <div class="wrap">
+        <h1><span><em>축제러버</em>님,</span><br>이번 주말<br class="m-br"> 어디로 떠날까요?</h1>
+        <p>좋아하는 지역과 테마로 고른 축제를 모아 봤어요.</p>
+      </div>
+    </section>
+    <div class="wrap stack">
+      <form id="search">
+        <label><span data-icon="pin"></span><select id="region" aria-label="지역"><option value="">전국 어디든</option></select><span data-icon="down"></span></label>
+        <label><span data-icon="calendar"></span><select id="month" aria-label="축제 월"><option value="">모든 날짜</option></select><span data-icon="down"></span></label>
+        <label class="keyword"><input type="search" id="term" placeholder="축제명, 지역명으로 검색" aria-label="축제명 또는 지역명"></label>
+        <button type="submit"><span data-icon="search"></span>검색하기</button>
+      </form>
+      <div id="themes" aria-label="축제 테마"></div>
+
+      <section>
+        <div class="pick-head">
+          <div>
+            <h2>축제러버님 취향 저격 축제</h2>
+            <p id="pref"></p>
+          </div>
+          <a href="mypage.html">선호 바꾸기 ›</a>
+        </div>
+        <div class="grid4 picks"></div>
+      </section>
+
+      <section>
+        <div class="title"><h2>지금 열리는 축제</h2><button id="action">전체보기 <span data-icon="right"></span></button></div>
+        <div class="grid4 now"></div>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      const opt = (sel, list, fmt) => list.forEach(x => sel.add(new Option(fmt(x), x)))
+      opt(document.getElementById('region'), REGIONS, x => x)
+      opt(document.getElementById('month'), ['2026-12', '2027-01', '2027-02'], m => m.slice(0, 4) + '년 ' + Number(m.slice(5)) + '월')
+      document.getElementById('themes').innerHTML = THEMES.map((t, i) => `<button aria-pressed="${i === 0}">${icon(t)}${t}</button>`).join('')
+      document.getElementById('pref').innerHTML = [...ME.regions.map(r => `<span class="reason r">${r}</span>`), ...ME.tags.map(t => `<span class="reason t">#${THEMES[t]}</span>`)].join('') + ' 기준으로 골랐어요'
+      document.querySelector('.picks').innerHTML = recommend(ME, 8).map(x => card(x.f, x.reasons)).join('')
+      document.querySelector('.now').innerHTML = festivals.filter(f => statusOf(f) === '진행 중').slice(0, 4).map(f => card(f)).join('')
+    }
+  </script>
+</body>
+</html>
