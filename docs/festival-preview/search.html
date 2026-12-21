@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>축제 찾기 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+</head>
+<body data-view="search" data-auth="user" data-nav="search">
+  <header></header>
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>축제 찾기</h1>
+        <p>지역·날짜·테마로 전국 축제를 골라 보세요.</p>
+      </div>
+    </div>
+    <form id="search">
+      <label><span data-icon="pin"></span><select id="region" aria-label="지역"><option value="">전국 어디든</option></select><span data-icon="down"></span></label>
+      <label><span data-icon="calendar"></span><select id="month" aria-label="축제 월"><option value="">모든 날짜</option></select><span data-icon="down"></span></label>
+      <label class="keyword"><input type="search" id="term" placeholder="축제명, 지역명으로 검색" aria-label="축제명 또는 지역명"></label>
+      <button type="submit"><span data-icon="search"></span>검색하기</button>
+    </form>
+    <div id="themes" aria-label="축제 테마"></div>
+
+    <div class="filter-bar">
+      <h2 class="count-t">겨울 축제 <em>18</em></h2>
+      <div class="right">
+        <div class="seg" aria-label="진행 상태"><button aria-pressed="true">전체</button><button aria-pressed="false">진행 중</button><button aria-pressed="false">예정</button><button aria-pressed="false">종료 포함</button></div>
+        <button class="sort"><span data-icon="sort"></span>가까운 날짜순<span data-icon="down"></span></button>
+      </div>
+    </div>
+    <div class="applied"><span>#겨울 <span data-icon="close"></span></span><span>2026년 12월 <span data-icon="close"></span></span><button>필터 초기화</button></div>
+    <div class="grid4" id="results"></div>
+    <div class="pager" aria-label="페이지"><button aria-label="이전" data-icon="left"></button><button aria-current="page">1</button><button>2</button><button>3</button><button aria-label="다음" data-icon="right"></button></div>
+  </main>
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      const opt = (sel, list, fmt) => list.forEach(x => sel.add(new Option(fmt(x), x)))
+      opt(document.getElementById('region'), REGIONS, x => x)
+      opt(document.getElementById('month'), ['2026-12', '2027-01', '2027-02'], m => m.slice(0, 4) + '년 ' + Number(m.slice(5)) + '월')
+      document.getElementById('month').value = '2026-12'
+      document.getElementById('themes').innerHTML = THEMES.map((t, i) => `<button aria-pressed="${i === 8}">${icon(t)}${t}</button>`).join('')
+      const list = festivals.filter(f => f.tags.includes(8) && f.end_date >= '2026-12-01' && f.start_date <= '2026-12-31')
+      document.getElementById('results').innerHTML = list.slice(0, 12).map(f => card(f)).join('')
+      document.querySelector('.count-t em').textContent = list.length
+    }
+  </script>
+</body>
+</html>
