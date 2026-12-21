@@ -1,5 +1,23 @@
 from django.db import models
 
+# 시·도 이름 (축제 region, 회원 선호 지역에서 공통으로 사용)
+REGIONS = [
+    '서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종',
+    '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주',
+]
+
+
+class Tag(models.Model):
+    """축제 테마 태그 (#야경, #먹거리 ...). 목록은 festivals/tagging.py 참고."""
+
+    name = models.CharField(max_length=20, unique=True)
+
+    class Meta:
+        ordering = ['pk']
+
+    def __str__(self):
+        return self.name
+
 
 class Festival(models.Model):
     """TourAPI(한국관광공사)에서 수집한 축제 정보."""
@@ -14,6 +32,7 @@ class Festival(models.Model):
     map_x = models.FloatField(null=True, blank=True)  # 경도
     map_y = models.FloatField(null=True, blank=True)  # 위도
     overview = models.TextField(null=True, blank=True)
+    tags = models.ManyToManyField(Tag, related_name='festivals', blank=True)
 
     class Meta:
         ordering = ['start_date']

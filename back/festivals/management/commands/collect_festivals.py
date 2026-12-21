@@ -25,35 +25,13 @@ import requests
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from festivals.cleaning import normalize_image_url, region_for_item
+from festivals.tagging import apply_tags
+
 BASE_URL = 'https://apis.data.go.kr/B551011/KorService2'
 APP_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = APP_DIR / 'fixtures' / 'festivals.json'
 CACHE_PATH = APP_DIR / 'data' / 'overview_cache.json'
-
-# 법정동 시·도 코드 (lDongRegnCd)
-LDONG_REGION = {
-    '11': '서울', '26': '부산', '27': '대구', '28': '인천', '29': '광주',
-    '30': '대전', '31': '울산', '36': '세종', '41': '경기', '43': '충북',
-    '44': '충남', '46': '전남', '47': '경북', '48': '경남', '50': '제주',
-    '51': '강원', '52': '전북', '42': '강원', '45': '전북',
-}
-# TourAPI 구 지역코드 (areacode)
-AREA_REGION = {
-    '1': '서울', '2': '인천', '3': '대전', '4': '대구', '5': '광주',
-    '6': '부산', '7': '울산', '8': '세종', '31': '경기', '32': '강원',
-    '33': '충북', '34': '충남', '35': '경북', '36': '경남', '37': '전북',
-    '38': '전남', '39': '제주',
-}
-# 주소 첫 단어 → 시·도 (코드가 모두 비어 있을 때 대비)
-ADDR_PREFIX_REGION = [
-    ('서울', '서울'), ('부산', '부산'), ('대구', '대구'), ('인천', '인천'),
-    ('광주', '광주'), ('대전', '대전'), ('울산', '울산'), ('세종', '세종'),
-    ('경기', '경기'), ('강원', '강원'), ('충청북', '충북'), ('충북', '충북'),
-    ('충청남', '충남'), ('충남', '충남'), ('전라북', '전북'), ('전북', '전북'),
-    ('전라남', '전남'), ('전남', '전남'), ('경상북', '경북'), ('경북', '경북'),
-    ('경상남', '경남'), ('경남', '경남'), ('제주', '제주'),
-]
-
 
 class QuotaExceeded(Exception):
     """일일 호출 한도 초과."""
@@ -138,20 +116,6 @@ class Command(BaseCommand):
         return num or None  # 0 은 좌표 없음으로 처리
 
     @staticmethod
-    def _region(item):
-        region = LDONG_REGION.get(str(item.get('lDongRegnCd') or '').strip())
-        if region:
-            return region
-        region = AREA_REGION.get(str(item.get('areacode') or '').strip())
-        if region:
-            return region
-        addr = (item.get('addr1') or '').strip()
-        for prefix, name in ADDR_PREFIX_REGION:
-            if addr.startswith(prefix):
-                return name
-        return None
-
-    @staticmethod
     def _clean_overview(text):
         if not text:
             return None
@@ -212,7 +176,8 @@ class Command(BaseCommand):
         if not output.exists():
             return {}
         data = json.loads(output.read_text(encoding='utf-8'))
-        return {row['fields']['content_id']: row['pk'] for row in data}
+        return {row['fields']['content_id']: row['pk'] for row in data
+                if row['model'] == 'festivals.festival'}
 
     # ----------------------------------------------------------------- main
     def handle(self, *args, **options):
@@ -228,7 +193,7 @@ class Command(BaseCommand):
             title = (item.get('title') or '').strip()
             start = self._parse_date(item.get('eventstartdate'))
             end = self._parse_date(item.get('eventenddate'))
-            region = self._region(item)
+            region = region_for_item(item)
             if not (cid and title and start and end and region) or cid in festivals:
                 skipped += 1
                 continue
@@ -241,7 +206,7 @@ class Command(BaseCommand):
                 'address': address[:200] or None,
                 'start_date': start,
                 'end_date': max(start, end),
-                'image_url': (item.get('firstimage') or '').strip() or None,
+                'image_url': normalize_image_url(item.get('firstimage')),
                 'map_x': self._parse_coord(item.get('mapx')),
                 'map_y': self._parse_coord(item.get('mapy')),
                 'overview': None,
@@ -264,12 +229,13 @@ class Command(BaseCommand):
                 pk, next_pk = next_pk, next_pk + 1
             fields = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in fest.items()}
             rows.append({'model': 'festivals.festival', 'pk': pk, 'fields': fields})
-        rows.sort(key=lambda r: r['pk'])
+        rows = apply_tags(rows)  # 테마 태그 자동 분류 (Tag 행이 앞에 붙음)
 
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding='utf-8')
 
         today = date.today().isoformat()
+        rows = [r for r in rows if r['model'] == 'festivals.festival']
         upcoming = sum(1 for r in rows if r['fields']['end_date'] >= today)
         no_overview = sum(1 for r in rows if not r['fields']['overview'])
         self.stdout.write(self.style.SUCCESS(
