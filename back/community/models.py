@@ -42,7 +42,9 @@ class Comment(models.Model):
     """댓글. parent 가 있으면 대댓글이며, 대댓글은 한 단계까지만 둔다."""
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='comments')
-    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='comments')
+    # 탈퇴한 회원의 댓글 중 남의 대댓글이 달린 것은 "삭제된 댓글"로 남기므로 NULL 허용
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='comments')
     parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, related_name='replies')
     content = models.TextField()
     # 대댓글이 달린 댓글을 지우면 "삭제된 댓글입니다"로 남긴다

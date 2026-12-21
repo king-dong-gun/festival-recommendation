@@ -1,8 +1,10 @@
 from dj_rest_auth.registration.views import RegisterView
-from dj_rest_auth.views import LoginView, LogoutView
+from dj_rest_auth.views import LoginView, LogoutView, PasswordChangeView
 from django.urls import path
 
-from .views import MeView
+from .views import (
+    AvailabilityView, FindPasswordView, FindUsernameView, MeView, ResetPasswordView,
+)
 
 app_name = 'accounts'
 
@@ -11,4 +13,11 @@ urlpatterns = [
     path('login/', LoginView.as_view(), name='login'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('me/', MeView.as_view(), name='me'),
+    path('check/', AvailabilityView.as_view(), name='check'),
+    # 비밀번호 변경 (로그인 상태, 현재 비밀번호 확인)
+    path('password/change/', PasswordChangeView.as_view(), name='password-change'),
+    # 아이디·비밀번호 찾기 (비로그인)
+    path('find/username/', FindUsernameView.as_view(), name='find-username'),
+    path('find/password/', FindPasswordView.as_view(), name='find-password'),
+    path('find/password/reset/', ResetPasswordView.as_view(), name='reset-password'),
 ]

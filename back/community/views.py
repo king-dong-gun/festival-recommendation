@@ -11,6 +11,7 @@ from rest_framework.viewsets import GenericViewSet, ModelViewSet
 
 from .models import Comment, Post
 from .permissions import IsAuthorOrReadOnly
+from .services import delete_comment, delete_post
 from .serializers import (
     CommentSerializer, CommentWriteSerializer, PostDetailSerializer, PostListSerializer,
     PostWriteSerializer, ReplySerializer,
@@ -116,9 +117,7 @@ class PostViewSet(ModelViewSet):
         return self.detail_response(post.id)
 
     def perform_destroy(self, post):
-        for image in post.images.all():
-            image.image.delete(save=False)  # 사진 파일도 지움
-        post.delete()
+        delete_post(post)  # 사진 파일도 지움
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     def like(self, request, pk=None):
@@ -165,12 +164,4 @@ class CommentViewSet(mixins.UpdateModelMixin, mixins.DestroyModelMixin, GenericV
         return Response(ReplySerializer(comment, context=self.get_serializer_context()).data)
 
     def perform_destroy(self, comment):
-        if comment.parent_id is None and comment.replies.exists():
-            comment.is_deleted = True
-            comment.content = ''
-            comment.save(update_fields=['is_deleted', 'content', 'updated_at'])
-            return
-        parent = comment.parent
-        comment.delete()
-        if parent and parent.is_deleted and not parent.replies.exists():
-            parent.delete()
+        delete_comment(comment)
