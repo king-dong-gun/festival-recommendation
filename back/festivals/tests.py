@@ -160,3 +160,125 @@ class CleaningRuleTest(SimpleTestCase):
                          'https://tong.visitkorea.or.kr/a.png')
         self.assertEqual(normalize_image_url('https://x/a.jpg'), 'https://x/a.jpg')
         self.assertIsNone(normalize_image_url(''))
+
+
+class RecommendationAPITest(APITestCase):
+    URL = '/api/recommendations/'
+
+    @classmethod
+    def setUpTestData(cls):
+        from accounts.models import User
+
+        cls.today = today = timezone.localdate()
+        cls.night = Tag.objects.create(name='야경')
+        cls.food = Tag.objects.create(name='먹거리')
+        cls.flower = Tag.objects.create(name='꽃·자연')
+
+        def make(cid, title, region, start, end, tags=()):
+            festival = Festival.objects.create(
+                content_id=cid, title=title, region=region, start_date=start, end_date=end)
+            festival.tags.set(tags)
+            return festival
+
+        d = timedelta
+        # 진행 중·예정
+        cls.seoul_night = make('1', '서울 빛 축제', '서울', today - d(days=1), today + d(days=5), [cls.night])
+        cls.seoul_food_far = make('2', '서울 맛 축제', '서울', today + d(days=40), today + d(days=42), [cls.food])
+        cls.busan_night_soon = make('3', '부산 불빛 축제', '부산', today + d(days=3), today + d(days=4), [cls.night])
+        cls.jeju_flower = make('4', '제주 유채 축제', '제주', today + d(days=20), today + d(days=25), [cls.flower])
+        cls.daegu_long = make('5', '대구 상설 공연', '대구', today - d(days=100), today + d(days=100))
+        # 지난해 같은 달에 열린 축제 ('매년 이맘때' 보충용)
+        last_year = date(today.year - 1, today.month, 10)
+        cls.sejong_last_year = make('6', '2025 세종 겨울 축제', '세종', last_year, last_year + d(days=2), [cls.flower])
+        # 같은 축제의 다른 해 개최분 (중복 제거 확인용)
+        cls.sejong_older = make('7', '2024 세종 겨울 축제', '세종',
+                                date(today.year - 2, today.month, 10), date(today.year - 2, today.month, 12))
+
+        cls.user = User.objects.create_user(
+            username='rec01', password='festival!2026', email='rec01@example.com',
+            name='추천', nickname='추천러', preferred_regions=['서울'])
+        cls.user.preferred_tags.set([cls.night])
+
+    def titles(self, res):
+        return [item['title'] for item in res.data['results']]
+
+    def test_anonymous_uses_date_only(self):
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertFalse(res.data['personalized'])
+        titles = self.titles(res)
+        scores = {item['title']: item['score'] for item in res.data['results']}
+        # 진행 중·7일 내 시작(+2)이 먼저
+        self.assertEqual(titles[:2], ['서울 빛 축제', '부산 불빛 축제'])
+        # 진행 중이지만 60일 넘는 상설 행사는 감점(+2 -1)되어 진행 중인 일반 축제보다 뒤
+        self.assertEqual(scores['대구 상설 공연'], 1)
+        self.assertLess(titles.index('서울 빛 축제'), titles.index('대구 상설 공연'))
+        self.assertEqual(scores['서울 맛 축제'], 0)  # 40일 뒤 시작은 날짜 점수 없음
+        # 진행·예정 축제 5건 뒤에 '이맘때' 축제가 보충됨 (다른 해 같은 축제는 1건만)
+        sources = [item['source'] for item in res.data['results']]
+        self.assertEqual(sources, ['upcoming'] * 5 + ['seasonal'])
+        self.assertEqual(titles[4], '서울 맛 축제')
+
+    def test_personalized_ranks_preference_matches_first(self):
+        self.client.force_authenticate(self.user)
+        res = self.client.get(self.URL)
+        self.assertTrue(res.data['personalized'])
+        first = res.data['results'][0]
+        self.assertEqual(first['title'], '서울 빛 축제')  # 지역 + 테마 + 진행 중
+        self.assertEqual(first['score'], 3 + 2 + 2)
+        self.assertEqual(first['reasons'], ['서울', '#야경', '진행 중'])
+        self.assertEqual(first['source'], 'upcoming')
+        titles = self.titles(res)
+        # 선호와 맞는 축제(서울 맛 축제: 지역, 부산 불빛 축제: 테마)가 맞지 않는 축제보다 앞
+        for matched in ('서울 맛 축제', '부산 불빛 축제'):
+            self.assertLess(titles.index(matched), titles.index('제주 유채 축제'))
+
+    def test_seasonal_fill_and_dedup(self):
+        self.user.preferred_regions = ['세종']
+        self.user.save()
+        self.user.preferred_tags.clear()
+        self.client.force_authenticate(self.user)
+        res = self.client.get(self.URL)
+        results = res.data['results']
+        # 세종에는 진행·예정 축제가 없으므로 '이맘때' 축제가 맨 앞에 보충됨
+        self.assertEqual(results[0]['title'], '2025 세종 겨울 축제')
+        self.assertEqual(results[0]['source'], 'seasonal')
+        self.assertIn(f'{self.today.year - 1}년 {self.today.month}월 개최', results[0]['reasons'])
+        # 같은 축제의 2024년 개최분은 중복으로 빠짐
+        self.assertNotIn('2024 세종 겨울 축제', self.titles(res))
+        # 그다음은 선호와 무관한 가까운 축제로 채움
+        self.assertEqual(results[1]['source'], 'upcoming')
+
+    def test_user_without_preferences_is_not_personalized(self):
+        self.user.preferred_regions = []
+        self.user.save()
+        self.user.preferred_tags.clear()
+        self.client.force_authenticate(self.user)
+        self.assertFalse(self.client.get(self.URL).data['personalized'])
+
+    def test_limit(self):
+        self.assertEqual(len(self.client.get(self.URL, {'limit': 2}).data['results']), 2)
+        for bad in ('0', '51', 'abc'):
+            res = self.client.get(self.URL, {'limit': bad})
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, bad)
+            self.assertIn('limit', res.data)
+
+    def test_read_only(self):
+        self.assertEqual(self.client.post(self.URL, {}).status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    # ---------------------------------------------------------------- 비슷한 축제
+    def test_similar_matches_region_or_tag_and_excludes_self(self):
+        res = self.client.get(f'/api/festivals/{self.seoul_night.pk}/similar/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        titles = [item['title'] for item in res.data]
+        self.assertNotIn('서울 빛 축제', titles)
+        self.assertEqual(set(titles), {'서울 맛 축제', '부산 불빛 축제'})  # 같은 지역 / 같은 테마
+        self.assertNotIn('제주 유채 축제', titles)  # 겹치는 것이 없으면 제외
+
+    def test_similar_excludes_other_years_of_same_festival(self):
+        res = self.client.get(f'/api/festivals/{self.sejong_last_year.pk}/similar/')
+        self.assertNotIn('2024 세종 겨울 축제', [item['title'] for item in res.data])
+
+    def test_similar_not_found(self):
+        res = self.client.get('/api/festivals/99999/similar/')
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
