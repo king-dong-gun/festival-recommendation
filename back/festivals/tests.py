@@ -133,6 +133,50 @@ class FestivalAPITest(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data, REGIONS)
 
+    # ----------------------------------------------------------------- 지도
+    def test_region_stats_all_regions_in_order(self):
+        res = self.client.get('/api/regions/stats/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([row['region'] for row in res.data], REGIONS)  # 축제 없는 지역도 0으로
+        counts = {row['region']: row['count'] for row in res.data}
+        self.assertEqual(counts['경기'], 2)
+        self.assertEqual(counts['서울'], 1)
+        self.assertEqual(counts['제주'], 0)
+        self.assertEqual(sum(counts.values()), 6)
+
+    def test_region_stats_filters(self):
+        def counts(params):
+            res = self.client.get('/api/regions/stats/', params)
+            return {row['region']: row['count'] for row in res.data if row['count']}
+
+        self.assertEqual(counts({'status': 'ongoing'}), {'서울': 1})
+        self.assertEqual(counts({'month': '2025-10'}), {'경기': 2})
+        # 태그 두 개를 다 가진 축제도 한 번만 센다
+        self.assertEqual(counts({'tag': ['야경', '먹거리']}), {'서울': 1, '부산': 1, '강원': 1})
+        # region 필터는 무시 (지도는 항상 전국)
+        self.assertEqual(sum(counts({'region': '서울'}).values()), 6)
+        self.assertEqual(self.client.get('/api/regions/stats/', {'status': 'soon'}).status_code,
+                         status.HTTP_400_BAD_REQUEST)
+
+    def test_map_markers(self):
+        Festival.objects.create(content_id='99', title='좌표 없는 축제', region='서울',
+                                start_date=date(2025, 1, 1), end_date=date(2025, 1, 2))
+        res = self.client.get(f'{LIST_URL}map/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(res.data, list)  # 페이지 없이 전부
+        self.assertEqual(len(res.data), 6)  # 좌표 없는 축제는 제외
+        marker = next(m for m in res.data if m['id'] == self.ongoing.pk)
+        self.assertEqual(set(marker), {'id', 'title', 'region', 'start_date', 'end_date', 'lat', 'lng', 'status'})
+        self.assertEqual((marker['lat'], marker['lng']), (37.5, 127.0))
+        statuses = {m['id']: m['status'] for m in res.data}
+        self.assertEqual(statuses[self.ongoing.pk], 'ongoing')
+        self.assertEqual(statuses[self.upcoming.pk], 'upcoming')
+        self.assertEqual(statuses[self.ended.pk], 'ended')
+
+    def test_map_markers_use_list_filters(self):
+        res = self.client.get(f'{LIST_URL}map/', {'region': '경기', 'month': '2025-10'})
+        self.assertEqual({m['title'] for m in res.data}, {'가을 달빛 축제', '시월 국화 축제'})
+
 
 class CleaningRuleTest(SimpleTestCase):
     def test_region_from_address(self):
@@ -374,6 +418,11 @@ class BookmarkAPITest(APITestCase):
 
         self.assertEqual(self.client.get('/api/festivals/?bookmarked=all').status_code,
                          status.HTTP_400_BAD_REQUEST)
+
+        # 지도 마커도 같은 필터 사용 (내가 찜한 축제를 지도에서 보기)
+        Festival.objects.filter(pk__in=[self.f1.pk, self.f3.pk]).update(map_x=127.0, map_y=37.5)
+        res = self.client.get('/api/festivals/map/?bookmarked=me')
+        self.assertEqual([m['id'] for m in res.data], [self.f1.id, self.f3.id])
 
     def test_me_counts(self):
         Bookmark.objects.create(user=self.user, festival=self.f1)

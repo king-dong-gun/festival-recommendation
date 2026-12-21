@@ -65,3 +65,23 @@ class RecommendedFestivalSerializer(FestivalListSerializer):
 
     class Meta(FestivalListSerializer.Meta):
         fields = FestivalListSerializer.Meta.fields + ('score', 'reasons', 'source')
+
+
+class FestivalMapSerializer(serializers.ModelSerializer):
+    """지도 마커용 경량 응답. lat = map_y(위도), lng = map_x(경도), status = 오늘 기준 진행 상태."""
+
+    lat = serializers.FloatField(source='map_y')
+    lng = serializers.FloatField(source='map_x')
+    status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Festival
+        fields = ('id', 'title', 'region', 'start_date', 'end_date', 'lat', 'lng', 'status')
+
+    def get_status(self, festival):
+        today = self.context['today']
+        if festival.end_date < today:
+            return 'ended'
+        if festival.start_date > today:
+            return 'upcoming'
+        return 'ongoing'
