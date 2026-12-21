@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from django.test import SimpleTestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -127,3 +128,35 @@ class FestivalAPITest(APITestCase):
         res = self.client.get('/api/regions/')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data, REGIONS)
+
+
+class CleaningRuleTest(SimpleTestCase):
+    def test_region_from_address(self):
+        from .cleaning import region_from_address
+        cases = {
+            '전남광주통합특별시 동구 중앙로160번길 16-7': '광주',
+            '전남광주통합특별시 광산구 어등대로 1': '광주',
+            '전남광주통합특별시 여수시 오동도로 222': '전남',
+            '전남광주통합특별시 무안군 무안읍': '전남',
+            '경상북도 경주시 황남동 104-1': '경북',
+            '서울특별시 중구 세종대로 110': '서울',
+            '강원특별자치도 강릉시 창해로 14': '강원',
+            '경기도 광주시 남한산성면': '경기',  # 경기도 광주시는 광주가 아님
+            '': None,
+            None: None,
+        }
+        for address, expected in cases.items():
+            self.assertEqual(region_from_address(address), expected, address)
+
+    def test_region_prefers_address_over_code(self):
+        from .cleaning import region_for_item
+        item = {'addr1': '경상북도 경주시 황남동', 'lDongRegnCd': '41'}  # 코드는 경기(오입력)
+        self.assertEqual(region_for_item(item), '경북')
+        self.assertEqual(region_for_item({'addr1': '', 'lDongRegnCd': '41'}), '경기')
+
+    def test_normalize_image_url(self):
+        from .cleaning import normalize_image_url
+        self.assertEqual(normalize_image_url('http://tong.visitkorea.or.kr/a.png'),
+                         'https://tong.visitkorea.or.kr/a.png')
+        self.assertEqual(normalize_image_url('https://x/a.jpg'), 'https://x/a.jpg')
+        self.assertIsNone(normalize_image_url(''))
