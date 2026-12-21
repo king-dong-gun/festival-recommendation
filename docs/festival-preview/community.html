@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>커뮤니티 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <link rel="stylesheet" href="community.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+  <script defer src="community.js"></script>
+</head>
+<!-- 전체: community.html / 축제 상세 "후기 모두 보기"에서 들어온 화면: community.html#festival -->
+<!-- 실제 화면: GET /api/posts/?category=&festival=&search=&ordering=&page= (10개씩) -->
+<body data-view="community" data-auth="user" data-nav="community">
+  <header></header>
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>커뮤니티</h1>
+        <p>다녀온 축제 후기와 축제 이야기를 나눠 보세요.</p>
+      </div>
+      <button class="btn-red" data-href="write.html"><span data-icon="edit"></span>글쓰기</button>
+    </div>
+
+    <div class="board-tools">
+      <div class="seg" aria-label="분류" id="tabs"><button aria-pressed="true">전체</button><button aria-pressed="false">축제 후기</button><button aria-pressed="false">자유</button></div>
+      <label class="find-box"><span data-icon="search"></span><input type="search" placeholder="제목·내용 검색" aria-label="제목·내용 검색"></label>
+      <button class="sort"><span data-icon="sort"></span>최신순<span data-icon="down"></span></button>
+    </div>
+    <div class="applied" id="applied" hidden><span id="applied-fest"></span><button>필터 초기화</button></div>
+
+    <div class="board-wrap">
+      <div>
+        <div class="post-list" id="posts"></div>
+        <div class="pager" aria-label="페이지"><button aria-label="이전" data-icon="left"></button><button aria-current="page">1</button><button>2</button><button>3</button><button aria-label="다음" data-icon="right"></button></div>
+      </div>
+      <aside class="side-stack">
+        <div class="write-cta">
+          <strong>다녀온 축제, 어땠나요?</strong>
+          <p>후기를 남기면 축제 상세 화면에도 함께 보여요. 사진은 최대 5장까지 올릴 수 있어요.</p>
+          <button class="btn-red" data-href="write.html"><span data-icon="edit"></span>후기 쓰기</button>
+        </div>
+        <div class="aside-card" style="position:static">
+          <h3>이번 주 인기 글</h3>
+          <div class="rank" id="popular"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      const byFestival = location.hash === '#festival'
+      let list = [...POSTS].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+      if (byFestival) {
+        // 축제 상세에서 "후기 모두 보기": ?category=review&festival=845
+        list = list.filter(p => p.festival === 845)
+        document.querySelectorAll('#tabs button').forEach((b, i) => b.setAttribute('aria-pressed', i === 1))
+        document.getElementById('applied').hidden = false
+        document.getElementById('applied-fest').innerHTML = `${fest(845).title} 후기 ${icon('close')}`
+        document.querySelector('.page-head p').textContent = `${fest(845).title}에 남긴 후기 ${list.length}개`
+      }
+      document.getElementById('posts').innerHTML = list.map(postRow).join('')
+      document.getElementById('popular').innerHTML = [...POSTS].sort((a, b) => b.likes - a.likes).slice(0, 5).map(p => postLine(p)).join('')
+    }
+  </script>
+</body>
+</html>

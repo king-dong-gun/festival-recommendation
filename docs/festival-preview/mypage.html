@@ -6,9 +6,13 @@
   <title>마이페이지 | 축제어때</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <link rel="stylesheet" href="community.css">
   <script defer src="data.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+  <script defer src="community.js"></script>
 </head>
 <body data-view="mypage" data-auth="user" data-nav="mypage">
   <header></header>
@@ -17,7 +21,7 @@
       <span class="avatar lg">축</span>
       <strong>축제러버</strong>
       <span class="mail">festival@example.com</span>
-      <div class="stats"><div><b>3</b><span>찜한 축제</span></div><div><b>0</b><span>작성한 후기</span></div></div>
+      <div class="stats"><div><b>3</b><span>찜한 축제</span></div><div><b id="review-count">0</b><span>작성한 후기</span></div></div>
       <div class="me-menu">
         <button class="ghost" data-modal="edit"><span data-icon="user"></span>회원 정보 수정</button>
         <button class="ghost" data-modal="password"><span data-icon="lock"></span>비밀번호 변경</button>
@@ -45,9 +49,11 @@
       </div>
 
       <div class="panel-card">
-        <h2>내가 쓴 후기</h2>
-        <p class="desc">커뮤니티에 남긴 축제 후기예요.</p>
-        <div class="empty-box">아직 작성한 후기가 없어요.<button>다녀온 축제 후기 쓰러 가기 ›</button></div>
+        <div class="block-head" style="margin-bottom:0"><h2>내가 쓴 후기</h2><button class="btn-line" data-href="write.html"><span data-icon="edit"></span>후기 쓰기</button></div>
+        <p class="desc">커뮤니티에 남긴 축제 후기예요. (GET /api/posts/?author=me&amp;category=review)</p>
+        <div class="my-reviews" id="my-reviews"></div>
+        <!-- 후기가 없을 때 -->
+        <div class="empty-box" id="no-review" hidden>아직 작성한 후기가 없어요.<button data-href="write.html">다녀온 축제 후기 쓰러 가기 ›</button></div>
       </div>
     </div>
   </main>
@@ -76,7 +82,7 @@
         <label>가입일<input value="2026.12.21" readonly></label>
         <button class="primary" type="submit">저장하기</button>
       </form>
-      <a class="danger-link" href="#">회원 탈퇴</a>
+      <a class="danger-link" href="#" data-modal="withdraw">회원 탈퇴</a>
     </div>
   </dialog>
 
@@ -107,10 +113,46 @@
     </div>
   </dialog>
 
+  <!-- 회원 탈퇴: 비밀번호 확인 → 완료 (DELETE /api/accounts/me/ {password}) -->
+  <dialog class="modal" id="modal-withdraw" aria-labelledby="wd-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <section data-step="form">
+        <h2 id="wd-title">회원 탈퇴</h2>
+        <p class="lead">탈퇴하기 전에 아래 내용을 확인해 주세요.</p>
+        <ul class="warn-list">
+          <li>찜한 축제 <b>3개</b>와 선호 지역·테마가 모두 지워져요.</li>
+          <li>작성한 게시글 <b>3개</b>와 올린 사진이 함께 삭제돼요.</li>
+          <li>다른 회원이 답글을 단 내 댓글은 <b>"삭제된 댓글입니다"</b>로 남아요.</li>
+          <li>탈퇴한 뒤에는 되돌릴 수 없고, 같은 아이디로 다시 가입할 수 있어요.</li>
+        </ul>
+        <form class="f" data-goto="done">
+          <label>비밀번호 확인<input name="password" type="password" autocomplete="current-password" placeholder="현재 비밀번호" aria-invalid="true" value="wrongpass"><span class="err">비밀번호가 맞지 않아요.</span></label>
+          <label class="check"><input type="checkbox" checked>위 내용을 확인했고, 탈퇴에 동의해요.</label>
+          <button class="primary danger-btn" type="submit">탈퇴하기</button>
+        </form>
+      </section>
+      <section data-step="done">
+        <h2>&nbsp;</h2>
+        <div class="result">
+          <span class="ok">✓</span>
+          <strong>탈퇴가 완료됐어요</strong>
+          <p>그동안 축제어때를 이용해 주셔서 고마워요.</p>
+        </div>
+        <div class="btn-row" style="grid-template-columns:1fr"><button class="solid" data-href="index.html">홈으로</button></div>
+      </section>
+    </div>
+  </dialog>
+
   <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
   <script>
     window.pageInit = () => {
       document.getElementById('saved').innerHTML = festivals.filter(f => [845, 854, 856].includes(f.id)).map(f => card(f)).join('')
+      // 내가 쓴 후기 (빈 상태: mypage.html#empty)
+      const mine = location.hash === '#empty' ? [] : MY_POSTS.filter(p => p.category === 'review')
+      document.getElementById('my-reviews').innerHTML = mine.map(p => postLine(p)).join('')
+      document.getElementById('no-review').hidden = mine.length > 0
+      document.getElementById('review-count').textContent = mine.length
     }
   </script>
 </body>

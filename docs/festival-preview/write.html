@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>글쓰기 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <link rel="stylesheet" href="community.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+  <script defer src="community.js"></script>
+</head>
+<!-- 새 글: write.html / 내 글 수정: write.html#edit / 축제 고르기 모달: write.html#pick -->
+<!-- 실제 화면: POST /api/posts/ (multipart: category, festival, title, content, images[]) / 수정은 PATCH (+ delete_image_ids[]) -->
+<body data-view="write" data-auth="user" data-nav="community">
+  <header></header>
+  <main class="write">
+    <div class="page-head">
+      <div>
+        <h1 id="page-title">글쓰기</h1>
+        <p id="page-sub">다녀온 축제 후기나 축제 이야기를 자유롭게 남겨 주세요.</p>
+      </div>
+    </div>
+    <div class="write-card">
+      <form class="f" data-next="post.html#mine">
+        <div class="field">
+          <span class="field-t">분류</span>
+          <div class="cat-pick">
+            <button type="button" aria-pressed="true"><b>축제 후기</b><span>다녀온 축제를 골라 후기를 남겨요</span></button>
+            <button type="button" aria-pressed="false"><b>자유</b><span>축제 질문, 정보, 이야기</span></button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-t">축제 <small>후기는 축제를 꼭 골라야 해요</small></span>
+          <div class="picked-fest" id="picked"></div>
+        </div>
+
+        <label>
+          <span class="field-t">제목 <small><b id="title-len"></b> / 100</small></span>
+          <input name="title" id="title" placeholder="제목을 입력해 주세요" maxlength="100">
+        </label>
+
+        <label>
+          <span class="field-t">내용 <small><b id="content-len"></b> / 5000</small></span>
+          <textarea class="big" name="content" id="content" maxlength="5000" placeholder="축제 분위기, 추천 시간대, 교통·주차 팁 등을 알려 주세요."></textarea>
+        </label>
+
+        <div class="field">
+          <span class="field-t">사진 <small>최대 5장 · 장당 5MB · 첫 사진이 대표 사진</small></span>
+          <div class="photo-grid" id="photos"></div>
+        </div>
+
+        <div class="btns"><button type="button" class="cancel" data-href="community.html">취소</button><button class="primary" type="submit" id="submit">등록하기</button></div>
+      </form>
+    </div>
+  </main>
+
+  <!-- 축제 고르기 (GET /api/festivals/?keyword=) -->
+  <dialog class="modal" id="modal-pick" aria-labelledby="pick-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <h2 id="pick-title">후기 쓸 축제 고르기</h2>
+      <p class="lead">축제 이름이나 지역으로 찾아보세요.</p>
+      <label class="find-box"><span data-icon="search"></span><input type="search" value="서울" aria-label="축제 검색"></label>
+      <div class="pick-list" id="pick-list"></div>
+    </div>
+  </dialog>
+
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      const edit = location.hash === '#edit'
+      const p = POSTS.find(x => x.id === (edit ? 107 : 101))
+      const f = fest(edit ? 839 : 845)
+      const $ = id => document.getElementById(id)
+      $('picked').innerHTML = `<img src="${f.image_url}" alt=""><span><strong>${f.title}</strong><span class="meta">${icon('calendar')}${dates(f)} · ${f.region}</span></span><button type="button" data-modal="pick">변경</button>`
+
+      // 새 글: 사진 3장 첨부한 상태 / 수정: 기존 사진 2장 중 1장 삭제 예정 + 새 사진 1장
+      const photos = edit ? [[839, ''], [882, 'removed'], [870, '']] : [[845, ''], [850, ''], [854, '']]
+      $('photos').innerHTML = photos.map(([id, st], i) =>
+        `<div class="ph ${st}"><img src="${img(id)}" alt="">${i === 0 ? '<span class="first">대표</span>' : ''}<button type="button" class="x" aria-label="사진 빼기">${icon('close')}</button></div>`).join('')
+        + `<button type="button" class="add">${icon('photo')}사진 추가<span>${photos.filter(x => !x[1]).length} / 5</span></button>`
+
+      $('title').value = edit ? p.title : '청계천 빛초롱, 평일 저녁 7시가 딱이에요'
+      $('content').value = edit ? p.content : '퇴근하고 들렀는데 생각보다 한산했어요.\n\n청계광장에서 시작해서 삼일교 쪽으로 걸어 내려가면서 보는 걸 추천해요. 4구역 미디어아트가 제일 예뻤어요.'
+      const count = () => { $('title-len').textContent = $('title').value.length; $('content-len').textContent = $('content').value.length }
+      $('title').oninput = $('content').oninput = count
+      count()
+      if (edit) {
+        $('page-title').textContent = '글 수정'
+        $('page-sub').textContent = '사진은 빼거나 더할 수 있고, 합쳐서 5장까지예요.'
+        $('submit').textContent = '수정하기'
+      }
+      // 분류: 자유를 고르면 축제 칸을 숨김
+      const cats = document.querySelectorAll('.cat-pick button')
+      cats.forEach((b, i) => b.onclick = () => {
+        cats.forEach(x => x.setAttribute('aria-pressed', x === b))
+        $('picked').closest('.field').hidden = i === 1
+      })
+      // 축제 고르기 목록
+      $('pick-list').innerHTML = festivals.filter(x => x.region === '서울').map(x =>
+        row(x).replace('data-href="detail.html"', `type="button" data-close aria-pressed="${x.id === f.id}"`)).join('')
+    }
+  </script>
+</body>
+</html>
