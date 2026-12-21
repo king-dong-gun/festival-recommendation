@@ -43,13 +43,23 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.sites',
     # third party
     'rest_framework',
+    'rest_framework.authtoken',
+    'dj_rest_auth',
+    'allauth',
+    'allauth.account',
+    'allauth.socialaccount',  # dj-rest-auth 회원가입 뷰가 import (소셜 로그인은 미사용)
+    'dj_rest_auth.registration',
+    'corsheaders',
     # local apps
+    'accounts',
     'festivals',
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -57,6 +67,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -126,6 +137,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+# 업로드 파일 (프로필 이미지)
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -134,3 +149,35 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # 한국관광공사 TourAPI (공공데이터포털 일반 인증키)
 TOUR_API_KEY = os.getenv('TOUR_API_KEY', '')
+
+
+# ===== 회원 / 인증 =====
+AUTH_USER_MODEL = 'accounts.User'
+SITE_ID = 1
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.AllowAny',
+    ],
+}
+
+REST_AUTH = {
+    'REGISTER_SERIALIZER': 'accounts.serializers.SignupSerializer',
+    'USER_DETAILS_SERIALIZER': 'accounts.serializers.MeSerializer',
+    'SESSION_LOGIN': False,  # SPA 는 토큰만 사용
+}
+
+# django-allauth (아이디 로그인, 이메일 인증 없음)
+ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
+ACCOUNT_LOGIN_METHODS = {'username'}
+ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
+ACCOUNT_EMAIL_VERIFICATION = 'none'
+
+# Vue 개발 서버
+CORS_ALLOWED_ORIGINS = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+]

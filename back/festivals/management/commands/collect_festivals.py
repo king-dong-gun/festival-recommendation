@@ -25,6 +25,8 @@ import requests
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from festivals.tagging import apply_tags
+
 BASE_URL = 'https://apis.data.go.kr/B551011/KorService2'
 APP_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = APP_DIR / 'fixtures' / 'festivals.json'
@@ -212,7 +214,8 @@ class Command(BaseCommand):
         if not output.exists():
             return {}
         data = json.loads(output.read_text(encoding='utf-8'))
-        return {row['fields']['content_id']: row['pk'] for row in data}
+        return {row['fields']['content_id']: row['pk'] for row in data
+                if row['model'] == 'festivals.festival'}
 
     # ----------------------------------------------------------------- main
     def handle(self, *args, **options):
@@ -264,12 +267,13 @@ class Command(BaseCommand):
                 pk, next_pk = next_pk, next_pk + 1
             fields = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in fest.items()}
             rows.append({'model': 'festivals.festival', 'pk': pk, 'fields': fields})
-        rows.sort(key=lambda r: r['pk'])
+        rows = apply_tags(rows)  # 테마 태그 자동 분류 (Tag 행이 앞에 붙음)
 
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding='utf-8')
 
         today = date.today().isoformat()
+        rows = [r for r in rows if r['model'] == 'festivals.festival']
         upcoming = sum(1 for r in rows if r['fields']['end_date'] >= today)
         no_overview = sum(1 for r in rows if not r['fields']['overview'])
         self.stdout.write(self.style.SUCCESS(
