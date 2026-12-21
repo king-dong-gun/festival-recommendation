@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>마이페이지 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+</head>
+<body data-view="mypage" data-auth="user" data-nav="mypage">
+  <header></header>
+  <main class="wrap mypage">
+    <aside class="me-card">
+      <span class="avatar lg">축</span>
+      <strong>축제러버</strong>
+      <span class="mail">festival@example.com</span>
+      <div class="stats"><div><b>3</b><span>찜한 축제</span></div><div><b>0</b><span>작성한 후기</span></div></div>
+      <div class="me-menu">
+        <button class="ghost" data-modal="edit"><span data-icon="user"></span>회원 정보 수정</button>
+        <button class="ghost" data-modal="password"><span data-icon="lock"></span>비밀번호 변경</button>
+        <button class="ghost" data-href="index.html"><span data-icon="logout"></span>로그아웃</button>
+      </div>
+    </aside>
+
+    <div>
+      <div class="panel-card">
+        <h2>선호 지역·테마</h2>
+        <p class="desc">맞춤 추천에 쓰여요. 지역과 테마를 각각 최대 3개까지 고를 수 있어요.</p>
+        <form class="f">
+          <div class="section-t">선호 지역 <small id="region-count"></small></div>
+          <div class="chips" data-region-chips="me" data-counter="region-count"></div>
+          <div class="section-t">선호 테마 <small id="theme-count"></small></div>
+          <div class="theme-pick" data-theme-chips="me" data-counter="theme-count"></div>
+        </form>
+        <div class="save-row"><button class="ghost" style="width:auto">취소</button><button class="primary">저장하기</button></div>
+      </div>
+
+      <div class="panel-card">
+        <h2>찜한 축제</h2>
+        <p class="desc">하트를 누른 축제를 모아 봤어요.</p>
+        <div class="mini-cards" id="saved"></div>
+      </div>
+
+      <div class="panel-card">
+        <h2>내가 쓴 후기</h2>
+        <p class="desc">커뮤니티에 남긴 축제 후기예요.</p>
+        <div class="empty-box">아직 작성한 후기가 없어요.<button>다녀온 축제 후기 쓰러 가기 ›</button></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 회원정보 수정 모달 -->
+  <dialog class="modal" id="modal-edit" aria-labelledby="edit-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <h2 id="edit-title">회원정보 수정</h2>
+      <p class="lead">닉네임과 이메일은 다른 회원과 겹칠 수 없어요.</p>
+      <form class="f" data-close="1">
+        <div class="avatar-edit">
+          <span class="avatar lg">축</span>
+          <div class="btns"><button type="button">사진 변경</button><button type="button">기본 이미지로</button></div>
+        </div>
+        <label>아이디<input value="festival_lover" readonly><span class="hint">아이디는 바꿀 수 없어요.</span></label>
+        <label>이름<input name="name" value="김축제" autocomplete="name"></label>
+        <label>닉네임
+          <span class="inline"><input name="nickname" value="축제러버"><button type="button">중복 확인</button></span>
+          <span class="ok-msg">사용할 수 있는 닉네임이에요.</span>
+        </label>
+        <label>이메일
+          <span class="inline"><input name="email" type="email" value="festival@example.com" autocomplete="email"><button type="button">중복 확인</button></span>
+          <span class="hint">아이디·비밀번호를 찾을 때 이 이메일로 확인해요.</span>
+        </label>
+        <label>가입일<input value="2026.12.21" readonly></label>
+        <button class="primary" type="submit">저장하기</button>
+      </form>
+      <a class="danger-link" href="#">회원 탈퇴</a>
+    </div>
+  </dialog>
+
+  <!-- 비밀번호 변경 모달: 현재 비밀번호 + 새 비밀번호 → 완료 (dj-rest-auth POST /api/accounts/password/change/) -->
+  <dialog class="modal" id="modal-password" aria-labelledby="pw-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <h2 id="pw-title">비밀번호 변경</h2>
+      <section data-step="form">
+        <p class="lead">지금 쓰는 비밀번호를 확인한 뒤 바꿔 드려요.</p>
+        <form class="f" data-goto="done">
+          <label>현재 비밀번호<input name="old_password" type="password" autocomplete="current-password" placeholder="현재 비밀번호"></label>
+          <label>새 비밀번호<input name="new_password1" type="password" autocomplete="new-password" placeholder="8자 이상"><span class="hint">아이디와 비슷하거나 숫자로만 된 비밀번호는 쓸 수 없어요.</span></label>
+          <label>새 비밀번호 확인<input name="new_password2" type="password" autocomplete="new-password" placeholder="한 번 더 입력"></label>
+          <button class="primary" type="submit">비밀번호 변경</button>
+        </form>
+        <p class="find-links">현재 비밀번호가 기억나지 않나요?<a href="login.html">비밀번호 찾기</a></p>
+      </section>
+      <section data-step="done">
+        <p class="lead">&nbsp;</p>
+        <div class="result">
+          <span class="ok">✓</span>
+          <strong>비밀번호를 바꿨어요</strong>
+          <p>다음 로그인부터 새 비밀번호를 쓰면 돼요.</p>
+        </div>
+        <div class="btn-row" style="grid-template-columns:1fr"><button class="solid" data-close>확인</button></div>
+      </section>
+    </div>
+  </dialog>
+
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      document.getElementById('saved').innerHTML = festivals.filter(f => [845, 854, 856].includes(f.id)).map(f => card(f)).join('')
+    }
+  </script>
+</body>
+</html>

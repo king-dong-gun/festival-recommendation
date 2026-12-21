@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>축제 둘러보기 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+  <script defer src="korea-map.js"></script>
+</head>
+<!-- 지도로 보기: explore.html / 달력으로 보기: explore.html#calendar -->
+<body data-view="explore" data-auth="user" data-nav="explore">
+  <header></header>
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>축제 둘러보기</h1>
+        <p class="sub"></p>
+      </div>
+      <div class="view-toggle" role="tablist">
+        <button data-view-btn="map" aria-pressed="true"><span data-icon="map"></span>지도로 보기</button>
+        <button data-view-btn="calendar" aria-pressed="false"><span data-icon="calendar"></span>달력으로 보기</button>
+      </div>
+    </div>
+    <div class="explore-filters">
+      <div class="seg" aria-label="진행 상태"><button aria-pressed="true">전체</button><button aria-pressed="false">진행 중</button><button aria-pressed="false">예정</button></div>
+      <div class="seg" aria-label="테마"><button aria-pressed="true">모든 테마</button><button aria-pressed="false">야경</button><button aria-pressed="false">겨울</button><button aria-pressed="false">먹거리</button></div>
+    </div>
+
+    <!-- 지도로 보기 -->
+    <div class="explore" data-pane="map">
+      <section class="board">
+        <div class="map" id="map"></div>
+        <div class="board-note"><span>시·도를 누르면 그 지역 축제를 보여 줘요.</span><span class="legend">적음<i></i>많음</span></div>
+      </section>
+      <aside class="side">
+        <div class="side-head"><h2>서울 축제 <em>192</em></h2><span>진행 중·예정 먼저</span></div>
+        <div id="region-list"></div>
+        <button class="more" data-href="search.html">서울 축제 모두 보기<span data-icon="right"></span></button>
+      </aside>
+    </div>
+
+    <!-- 달력으로 보기 -->
+    <div class="explore" data-pane="calendar" hidden>
+      <section class="board">
+        <div class="cal-head"><h2>2026년 12월</h2><div class="nav"><button aria-label="이전 달" data-icon="left"></button><button aria-label="다음 달" data-icon="right"></button></div></div>
+        <div class="cal" id="cal"></div>
+      </section>
+      <aside class="side">
+        <div class="side-head"><h2>12월 24일 <em></em></h2><span>그날 열리는 축제</span></div>
+        <div id="day-list"></div>
+        <button class="more" data-href="search.html">12월 축제 모두 보기<span data-icon="right"></span></button>
+      </aside>
+    </div>
+  </main>
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      // 지도: 시·도 색칠 + 이름·축제 수
+      const box = document.getElementById('map')
+      box.innerHTML = KOREA_SVG
+      const max = Math.max(...Object.values(REGION_STATS))
+      box.querySelectorAll('path').forEach(p => {
+        const n = REGION_STATS[p.id] || 0
+        p.style.setProperty('--c', heat(n, max * 0.7))
+        if (p.id === '서울') p.classList.add('on')
+        const pin = document.createElement('span')
+        pin.className = 'pin' + (p.id === '서울' ? ' on' : '')
+        pin.style.left = (p.dataset.cx / 440 * 100) + '%'
+        pin.style.top = (p.dataset.cy / 406 * 100) + '%'
+        pin.innerHTML = `${p.dataset.name}<b>${n}</b>`
+        box.append(pin)
+      })
+      box.querySelector('svg').append(box.querySelector('path.on'))  // 선택한 지역 테두리를 맨 위로
+      const seoul = festivals.filter(f => f.region === '서울').sort((a, b) => (a.end_date < TODAY) - (b.end_date < TODAY) || a.start_date.localeCompare(b.start_date))
+      document.getElementById('region-list').innerHTML = seoul.slice(0, 5).map(row).join('')
+
+      // 달력: 2026년 12월, 24일 선택
+      const day = d => '2026-12-' + String(d).padStart(2, '0')
+      const on = (f, d) => f.start_date <= d && f.end_date >= d
+      let html = '일월화수목금토'.split('').map(w => `<b>${w}</b>`).join('')
+      for (let i = 29; i <= 30; i++) html += `<button class="dim zero">${i}<small>0</small></button>`
+      for (let i = 1; i <= 31; i++) {
+        const n = festivals.filter(f => on(f, day(i))).length
+        html += `<button class="${n ? '' : 'zero'}${i === 21 ? ' today' : ''}" aria-pressed="${i === 24}">${i}<small>축제 ${n}개</small></button>`
+      }
+      for (let i = 1; i <= 2; i++) html += `<button class="dim zero">${i}<small>0</small></button>`
+      document.getElementById('cal').innerHTML = html
+      const picked = festivals.filter(f => on(f, day(24)))
+      document.querySelector('[data-pane=calendar] .side-head em').textContent = picked.length + '개'
+      document.getElementById('day-list').innerHTML = picked.slice(0, 5).map(row).join('')
+
+      // 보기 전환
+      const show = v => {
+        document.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== v)
+        document.querySelectorAll('[data-view-btn]').forEach(b => b.setAttribute('aria-pressed', b.dataset.viewBtn === v))
+        document.querySelector('.page-head .sub').textContent = v === 'map'
+          ? '지도에서 시·도를 골라 그 지역 축제를 한눈에 보세요.'
+          : '날짜를 고르면 그날 열리는 축제를 보여 줘요.'
+      }
+      document.querySelectorAll('[data-view-btn]').forEach(b => b.onclick = () => { history.replaceState(null, '', b.dataset.viewBtn === 'map' ? '#' : '#calendar'); show(b.dataset.viewBtn) })
+      show(location.hash === '#calendar' ? 'calendar' : 'map')
+    }
+  </script>
+</body>
+</html>

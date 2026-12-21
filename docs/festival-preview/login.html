@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>로그인 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+</head>
+<body class="subpage" data-auth="guest">
+  <header></header>
+  <main class="auth">
+    <div class="art">
+      <h2>다시 만나서 반가워요!<br>내 취향 축제를 이어서 볼까요?</h2>
+      <p>로그인하면 선호 지역·테마로 맞춤 축제를 추천해 드려요.</p>
+    </div>
+    <div class="panel">
+      <div class="box">
+        <h1>로그인</h1>
+        <p class="lead">아이디와 비밀번호를 입력해 주세요.</p>
+        <form class="f" data-next="home-user.html">
+          <label>아이디<input name="username" autocomplete="username" placeholder="아이디" value="festival_lover"></label>
+          <label>비밀번호<input name="password" type="password" autocomplete="current-password" placeholder="비밀번호" value="password123"></label>
+          <button class="primary" type="submit">로그인</button>
+        </form>
+        <p class="find-links"><a href="#" data-modal="find" data-step="id">아이디 찾기</a>|<a href="#" data-modal="find" data-step="pw">비밀번호 찾기</a></p>
+        <p class="sub-link">아직 회원이 아니신가요?<a href="signup.html">회원가입</a></p>
+      </div>
+    </div>
+  </main>
+  <!-- 아이디·비밀번호 찾기 모달 -->
+  <dialog class="modal" id="modal-find" aria-labelledby="find-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <h2 id="find-title">아이디·비밀번호 찾기</h2>
+      <p class="lead">가입할 때 입력한 정보로 찾아 드려요.</p>
+      <div class="tabs" role="tablist"><button type="button" data-tab="id" data-show="id">아이디 찾기</button><button type="button" data-tab="pw" data-show="pw">비밀번호 찾기</button></div>
+
+      <section data-step="id">
+        <form class="f" data-goto="id-done">
+          <label>이름<input name="name" autocomplete="name" placeholder="홍길동"></label>
+          <label>이메일<input name="email" type="email" autocomplete="email" placeholder="example@email.com"></label>
+          <button class="primary" type="submit">아이디 찾기</button>
+        </form>
+      </section>
+      <section data-step="id-done">
+        <div class="result">
+          <span class="ok">✓</span>
+          <p>입력한 정보와 일치하는 아이디예요.</p>
+          <span class="found">fest****_lover</span>
+          <p>가입일 2026.12.21</p>
+        </div>
+        <div class="btn-row"><button class="line" data-show="pw">비밀번호 찾기</button><button class="solid" data-close>로그인하기</button></div>
+      </section>
+
+      <section data-step="pw">
+        <ol class="steps"><li class="on">본인 확인</li><li>새 비밀번호</li><li>완료</li></ol>
+        <form class="f" data-goto="pw-new">
+          <label>이름<input name="name" autocomplete="name" placeholder="홍길동"></label>
+          <label>아이디<input name="username" autocomplete="username" placeholder="아이디"></label>
+          <label>이메일<input name="email" type="email" autocomplete="email" placeholder="example@email.com"></label>
+          <button class="primary" type="submit">다음</button>
+        </form>
+      </section>
+      <section data-step="pw-new">
+        <ol class="steps"><li class="done">본인 확인</li><li class="on">새 비밀번호</li><li>완료</li></ol>
+        <form class="f" data-goto="pw-done">
+          <label>새 비밀번호<input name="new_password1" type="password" autocomplete="new-password" placeholder="8자 이상"><span class="hint">아이디와 비슷하거나 숫자로만 된 비밀번호는 쓸 수 없어요.</span></label>
+          <label>새 비밀번호 확인<input name="new_password2" type="password" autocomplete="new-password" placeholder="한 번 더 입력"></label>
+          <button class="primary" type="submit">비밀번호 변경</button>
+        </form>
+      </section>
+      <section data-step="pw-done">
+        <ol class="steps"><li class="done">본인 확인</li><li class="done">새 비밀번호</li><li class="on">완료</li></ol>
+        <div class="result">
+          <span class="ok">✓</span>
+          <strong>비밀번호를 바꿨어요</strong>
+          <p>새 비밀번호로 로그인해 주세요.</p>
+        </div>
+        <div class="btn-row" style="grid-template-columns:1fr"><button class="solid" data-close>로그인하기</button></div>
+      </section>
+    </div>
+  </dialog>
+</body>
+</html>

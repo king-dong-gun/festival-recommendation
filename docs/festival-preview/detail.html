@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>축제 상세 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+</head>
+<body data-view="detail" data-auth="user" data-nav="search">
+  <header></header>
+  <main class="wrap">
+    <div class="crumb">축제 찾기<span data-icon="right"></span>서울<span data-icon="right"></span><span id="crumb-title"></span></div>
+
+    <section class="detail-top">
+      <div class="photo" id="photo"></div>
+      <div class="detail-info">
+        <span class="status" id="status"></span>
+        <h1 id="title"></h1>
+        <div class="tag-row" id="tags"></div>
+        <dl class="info-list">
+          <div><span data-icon="calendar"></span><dt>기간</dt><dd id="dates"></dd></div>
+          <div><span data-icon="pin"></span><dt>장소</dt><dd id="addr"></dd></div>
+          <div><span data-icon="info"></span><dt>문의</dt><dd>02-0000-0000 · 공식 누리집</dd></div>
+        </dl>
+        <div class="detail-actions">
+          <button class="line" aria-pressed="true"><span data-icon="heart"></span>찜 128</button>
+          <button class="line"><span data-icon="share"></span>공유</button>
+          <button class="solid"><span data-icon="route"></span>카카오맵 길찾기</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="detail-body">
+      <div>
+        <section class="block">
+          <h2>축제 소개</h2>
+          <p class="overview" id="overview"></p>
+        </section>
+
+        <section class="block">
+          <h2>위치</h2>
+          <!-- 실제 화면: Kakao Maps JS SDK (VITE_KAKAO_JS_KEY), 좌표 = map_y(위도), map_x(경도) -->
+          <div class="kmap">
+            <span class="blk" style="left:6%;top:12%;width:18%;height:22%"></span>
+            <span class="blk" style="left:30%;top:60%;width:22%;height:26%"></span>
+            <span class="blk" style="left:74%;top:14%;width:20%;height:30%"></span>
+            <span class="blk" style="left:76%;top:62%;width:16%;height:24%"></span>
+            <div class="marker"><strong id="map-title"></strong><span></span></div>
+            <div class="ctrl"><i>+</i><i>−</i></div>
+            <span class="logo">kakao map</span>
+          </div>
+          <div class="map-addr"><span id="map-addr"></span><button>주소 복사</button></div>
+        </section>
+
+        <section class="block">
+          <div class="block-head">
+            <h2>축제 후기 <small>3</small></h2>
+            <button class="solid"><span data-icon="edit"></span>후기 쓰기</button>
+          </div>
+          <div class="reviews">
+            <article class="review">
+              <div class="who"><span class="avatar">별</span><strong>별빛산책</strong><span>· 2026.12.19</span></div>
+              <h3>퇴근하고 들렀는데 청계천이 완전 다른 곳 같았어요</h3>
+              <p>7시쯤 갔는데 사람은 많았지만 줄 서서 볼 정도는 아니었어요. 4구역 미디어아트가 제일 예뻤고, 삼일교 쪽으로 걸어 내려가면서 보는 걸 추천해요.</p>
+              <div class="pics" id="pics"></div>
+              <div class="foot"><span><span data-icon="thumb"></span>좋아요 24</span><span><span data-icon="chat"></span>댓글 2</span></div>
+              <div class="comment"><b>축제러버</b>저도 이번 주말에 가 보려고요! 주차는 어디에 하셨어요?</div>
+            </article>
+            <article class="review">
+              <div class="who"><span class="avatar b">서</span><strong>서울토박이</strong><span>· 2026.12.15</span></div>
+              <h3>아이랑 가기 좋아요</h3>
+              <p>한지 등 만들기 체험이 있어서 아이가 좋아했어요. 저녁엔 꽤 추우니 따뜻하게 입고 가세요.</p>
+              <div class="foot"><span><span data-icon="thumb"></span>좋아요 11</span><span><span data-icon="chat"></span>댓글 0</span></div>
+            </article>
+          </div>
+          <a class="more-link" href="#">후기 모두 보기 ›</a>
+        </section>
+      </div>
+
+      <aside class="aside-card">
+        <h3>비슷한 축제</h3>
+        <div id="similar"></div>
+      </aside>
+    </div>
+  </main>
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    window.pageInit = () => {
+      const f = festivals.find(x => x.id === 845)
+      const $id = id => document.getElementById(id)
+      $id('crumb-title').textContent = f.title
+      $id('photo').innerHTML = `<img src="${f.image_url}" alt="">`
+      $id('status').textContent = statusOf(f)
+      $id('title').textContent = f.title
+      $id('tags').innerHTML = f.tags.map(t => `<span>#${THEMES[t]}</span>`).concat(['<span>#서울</span>', '<span>#무료</span>']).join('')
+      $id('dates').textContent = dates(f) + ' · 매일 18:00 ~ 23:00'
+      $id('addr').textContent = f.address
+      $id('overview').textContent = f.overview
+      $id('map-title').textContent = f.title
+      $id('map-addr').textContent = f.address
+      $id('pics').innerHTML = [854, 850].map(id => `<img src="${festivals.find(x => x.id === id).image_url}" alt="">`).join('')
+      // 비슷한 축제: 같은 테마(태그)가 겹치는 진행 중·예정 축제
+      const similar = festivals.filter(x => x.id !== f.id && x.end_date >= TODAY && x.tags.some(t => f.tags.includes(t))).slice(0, 4)
+      $id('similar').innerHTML = similar.map(row).join('')
+    }
+  </script>
+</body>
+</html>
