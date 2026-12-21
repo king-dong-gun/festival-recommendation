@@ -163,13 +163,21 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
     ],
+    # 아이디·비밀번호 찾기는 같은 IP 에서 분당 10번까지
+    'DEFAULT_THROTTLE_RATES': {
+        'account_find': '10/min',
+    },
 }
 
 REST_AUTH = {
     'REGISTER_SERIALIZER': 'accounts.serializers.SignupSerializer',
     'USER_DETAILS_SERIALIZER': 'accounts.serializers.MeSerializer',
     'SESSION_LOGIN': False,  # SPA 는 토큰만 사용
+    'OLD_PASSWORD_FIELD_ENABLED': True,  # 비밀번호 변경 시 현재 비밀번호 확인
 }
+
+# 비밀번호 찾기: 본인 확인 후 30분 안에 새 비밀번호를 정해야 한다
+PASSWORD_RESET_TIMEOUT = 60 * 30
 
 # django-allauth (아이디 로그인, 이메일 인증 없음)
 ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
