@@ -1,21 +1,24 @@
 import calendar
 from datetime import date
 
-from django.db.models import Q
+from django.db import IntegrityError, transaction
+from django.db.models import OuterRef, Q, Subquery
 from django.http import Http404
 from django.utils import timezone
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotAuthenticated, NotFound, ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from . import recommendations
-from .models import REGIONS, Festival, Tag
+from .models import REGIONS, Bookmark, Festival, Tag
 from .serializers import (
     FestivalDetailSerializer, FestivalListSerializer, RecommendedFestivalSerializer, TagSerializer,
+    bookmark_context,
 )
 
 STATUSES = ('ongoing', 'upcoming', 'ended')
@@ -60,9 +63,11 @@ class FestivalViewSet(ReadOnlyModelViewSet):
         ?tag=      테마 (여러 개: tag=야경&tag=먹거리 → 하나라도 해당)
         ?month=    YYYY-MM, 해당 월에 하루라도 진행되는 축제 (캘린더)
         ?status=   ongoing(진행 중) / upcoming(예정) / ended(종료)
+        ?bookmarked=me  내가 찜한 축제 (로그인 필요, 최근 찜한 순)
         ?page=, ?page_size=
-    GET /api/festivals/<id>/  축제 상세
-    GET /api/festivals/<id>/similar/?limit=  비슷한 축제 (지역·테마 기준, 기본 6개)
+    GET  /api/festivals/<id>/  축제 상세
+    GET  /api/festivals/<id>/similar/?limit=  비슷한 축제 (지역·테마 기준, 기본 6개)
+    POST /api/festivals/<id>/bookmark/  찜 / 찜 취소 (토글)
     """
 
     pagination_class = FestivalPagination
@@ -78,12 +83,30 @@ class FestivalViewSet(ReadOnlyModelViewSet):
             return FestivalDetailSerializer
         return FestivalListSerializer
 
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), **bookmark_context(self.request)}
+
     @action(detail=True, methods=['get'])
     def similar(self, request, pk=None):
         festival = self.get_object()
         limit = parse_limit(request, default=6)
         results = recommendations.similar(festival, timezone.localdate(), limit)
-        return Response(RecommendedFestivalSerializer(results, many=True).data)
+        return Response(RecommendedFestivalSerializer(results, many=True, context=bookmark_context(request)).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def bookmark(self, request, pk=None):
+        festival = self.get_object()
+        deleted, _ = Bookmark.objects.filter(user=request.user, festival=festival).delete()
+        if not deleted:
+            try:
+                with transaction.atomic():
+                    Bookmark.objects.create(user=request.user, festival=festival)
+            except IntegrityError:  # 동시에 두 번 눌린 경우
+                pass
+        return Response({
+            'bookmarked': not deleted,
+            'bookmark_count': festival.bookmarks.count(),
+        })
 
     def get_queryset(self):
         queryset = Festival.objects.prefetch_related('tags').order_by('start_date', 'id')
@@ -122,6 +145,17 @@ class FestivalViewSet(ReadOnlyModelViewSet):
             else:
                 queryset = queryset.filter(end_date__lt=today).order_by('-end_date', 'id')
 
+        bookmarked = params.get('bookmarked')
+        if bookmarked:
+            if bookmarked != 'me':
+                raise ValidationError({'bookmarked': 'me 만 사용할 수 있습니다.'})
+            if not self.request.user.is_authenticated:
+                raise NotAuthenticated('로그인이 필요합니다.')
+            bookmarked_at = Bookmark.objects.filter(
+                user=self.request.user, festival=OuterRef('pk')).values('created_at')[:1]
+            queryset = (queryset.annotate(bookmarked_at=Subquery(bookmarked_at))
+                        .filter(bookmarked_at__isnull=False).order_by('-bookmarked_at', '-id'))
+
         return queryset
 
 
@@ -158,5 +192,6 @@ class RecommendationView(APIView):
         results = recommendations.recommend(pref, timezone.localdate(), limit)
         return Response({
             'personalized': not pref.is_empty,
-            'results': RecommendedFestivalSerializer(results, many=True).data,
+            'results': RecommendedFestivalSerializer(
+                results, many=True, context=bookmark_context(request)).data,
         })

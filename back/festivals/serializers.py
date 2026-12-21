@@ -9,27 +9,51 @@ class TagSerializer(serializers.ModelSerializer):
         fields = ('id', 'name')
 
 
+def bookmark_context(request):
+    """serializer context: 로그인한 회원이 찜한 축제 id 집합 (카드마다 하트 표시용)."""
+    ids = set()
+    if request.user.is_authenticated:
+        ids = set(request.user.bookmarks.values_list('festival_id', flat=True))
+    return {'request': request, 'bookmarked_ids': ids}
+
+
+def is_bookmarked(serializer, festival):
+    return festival.id in serializer.context.get('bookmarked_ids', ())
+
+
 class FestivalListSerializer(serializers.ModelSerializer):
     """목록·캘린더용 경량 응답."""
 
     tags = serializers.SlugRelatedField(many=True, read_only=True, slug_field='name')
+    is_bookmarked = serializers.SerializerMethodField()
 
     class Meta:
         model = Festival
-        fields = ('id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags')
+        fields = ('id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags', 'is_bookmarked')
+
+    def get_is_bookmarked(self, festival):
+        return is_bookmarked(self, festival)
 
 
 class FestivalDetailSerializer(serializers.ModelSerializer):
     """상세 화면용 (소개·주소·지도 좌표 포함)."""
 
     tags = serializers.SlugRelatedField(many=True, read_only=True, slug_field='name')
+    is_bookmarked = serializers.SerializerMethodField()
+    bookmark_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Festival
         fields = (
             'id', 'content_id', 'title', 'region', 'address', 'start_date', 'end_date',
-            'image_url', 'map_x', 'map_y', 'overview', 'tags',
+            'image_url', 'map_x', 'map_y', 'overview', 'tags', 'is_bookmarked', 'bookmark_count',
         )
+
+    def get_is_bookmarked(self, festival):
+        return is_bookmarked(self, festival)
+
+    def get_bookmark_count(self, festival):
+        return festival.bookmarks.count()
 
 
 class RecommendedFestivalSerializer(FestivalListSerializer):
