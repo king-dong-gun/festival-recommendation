@@ -55,3 +55,6 @@ secrets.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# TourAPI 수집 캐시 (중간 산출물)
+back/festivals/data/
