@@ -36,18 +36,25 @@ TAG_RULES = [
 
 TAG_NAMES = [rule['name'] for rule in TAG_RULES]
 
+# 다른 단어 안에 키워드가 섞여 잘못 걸리는 경우 (태그 pk → 점수 계산 전에 지울 단어)
+EXCLUDE_WORDS = {
+    3: ['불꽃'],  # '불꽃' 의 '꽃' 이 #꽃·자연 으로 잡히지 않도록
+}
+
 
 def classify(title, overview):
     """축제명·소개글로 태그 pk 목록을 반환한다."""
-    title = title or ''
-    overview = overview or ''
     pks = []
     for rule in TAG_RULES:
+        title_text, overview_text = title or '', overview or ''
+        for word in EXCLUDE_WORDS.get(rule['pk'], []):
+            title_text = title_text.replace(word, ' ')
+            overview_text = overview_text.replace(word, ' ')
         score = 0
         for kw in rule['keywords']:
-            if kw in title:
+            if kw in title_text:
                 score += 3
-            score += overview.count(kw)
+            score += overview_text.count(kw)
         if score >= rule['min_score']:
             pks.append(rule['pk'])
     return pks
