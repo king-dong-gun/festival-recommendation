@@ -3,9 +3,13 @@ from datetime import date, timedelta
 from django.test import SimpleTestCase
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import REGIONS, Festival, Tag
+from accounts.models import User
+from community.models import Post
+
+from .models import REGIONS, Bookmark, Festival, Tag
 
 LIST_URL = '/api/festivals/'
 
@@ -49,7 +53,7 @@ class FestivalAPITest(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data['count'], 6)
         item = res.data['results'][0]
-        self.assertEqual(set(item), {'id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags'})
+        self.assertEqual(set(item), {'id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags', 'is_bookmarked'})
 
     def test_page_size(self):
         res = self.client.get(LIST_URL, {'page_size': 2})
@@ -282,3 +286,107 @@ class RecommendationAPITest(APITestCase):
     def test_similar_not_found(self):
         res = self.client.get('/api/festivals/99999/similar/')
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class BookmarkAPITest(APITestCase):
+    """찜: 토글, 목록·상세·추천의 is_bookmarked, 내가 찜한 축제, 마이페이지 개수"""
+
+    @classmethod
+    def setUpTestData(cls):
+        today = timezone.localdate()
+        cls.f1 = Festival.objects.create(content_id='b1', title='빛초롱축제', region='서울',
+                                         start_date=today, end_date=today + timedelta(days=10))
+        cls.f2 = Festival.objects.create(content_id='b2', title='해맞이축제', region='서울',
+                                         start_date=today + timedelta(days=5), end_date=today + timedelta(days=6))
+        cls.f3 = Festival.objects.create(content_id='b3', title='지난축제', region='부산',
+                                         start_date=today - timedelta(days=30), end_date=today - timedelta(days=20))
+        cls.user = User.objects.create_user(username='saver01', password='pw!2026festa',
+                                            email='s@example.com', name='찜러', nickname='찜러')
+        cls.other = User.objects.create_user(username='saver02', password='pw!2026festa',
+                                             email='t@example.com', name='다른', nickname='다른')
+
+    def login(self, user=None):
+        token, _ = Token.objects.get_or_create(user=user or self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+
+    def toggle(self, festival):
+        return self.client.post(f'/api/festivals/{festival.id}/bookmark/')
+
+    def test_toggle(self):
+        self.login()
+        res = self.toggle(self.f1)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data, {'bookmarked': True, 'bookmark_count': 1})
+
+        self.login(self.other)
+        self.assertEqual(self.toggle(self.f1).data, {'bookmarked': True, 'bookmark_count': 2})
+
+        self.login()
+        self.assertEqual(self.toggle(self.f1).data, {'bookmarked': False, 'bookmark_count': 1})
+        self.assertFalse(Bookmark.objects.filter(user=self.user).exists())
+
+    def test_toggle_requires_login_and_existing_festival(self):
+        self.assertEqual(self.toggle(self.f1).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.login()
+        res = self.client.post('/api/festivals/99999/bookmark/')
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_is_bookmarked_in_list_detail_similar_and_recommendations(self):
+        Bookmark.objects.create(user=self.user, festival=self.f1)
+        Bookmark.objects.create(user=self.other, festival=self.f1)
+
+        # 비로그인: 모두 false
+        res = self.client.get('/api/festivals/')
+        self.assertTrue(all(item['is_bookmarked'] is False for item in res.data['results']))
+
+        self.login()
+        res = self.client.get('/api/festivals/')
+        marks = {item['id']: item['is_bookmarked'] for item in res.data['results']}
+        self.assertEqual(marks, {self.f1.id: True, self.f2.id: False, self.f3.id: False})
+
+        res = self.client.get(f'/api/festivals/{self.f1.id}/')
+        self.assertTrue(res.data['is_bookmarked'])
+        self.assertEqual(res.data['bookmark_count'], 2)
+
+        res = self.client.get(f'/api/festivals/{self.f2.id}/similar/')  # 같은 서울 축제 f1 이 나온다
+        marks = {item['id']: item['is_bookmarked'] for item in res.data}
+        self.assertTrue(marks[self.f1.id])
+
+        res = self.client.get('/api/recommendations/')
+        marks = {item['id']: item['is_bookmarked'] for item in res.data['results']}
+        self.assertTrue(marks[self.f1.id])
+
+    def test_my_bookmarks_list(self):
+        self.assertEqual(self.client.get('/api/festivals/?bookmarked=me').status_code,
+                         status.HTTP_401_UNAUTHORIZED)
+        self.login()
+        self.toggle(self.f3)
+        self.toggle(self.f1)
+        Bookmark.objects.create(user=self.other, festival=self.f2)
+
+        res = self.client.get('/api/festivals/?bookmarked=me')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([f['id'] for f in res.data['results']], [self.f1.id, self.f3.id])  # 최근 찜한 순
+
+        # 다른 필터와 함께 사용
+        res = self.client.get('/api/festivals/?bookmarked=me&status=ended')
+        self.assertEqual([f['id'] for f in res.data['results']], [self.f3.id])
+
+        self.assertEqual(self.client.get('/api/festivals/?bookmarked=all').status_code,
+                         status.HTTP_400_BAD_REQUEST)
+
+    def test_me_counts(self):
+        Bookmark.objects.create(user=self.user, festival=self.f1)
+        Bookmark.objects.create(user=self.user, festival=self.f2)
+        Post.objects.create(author=self.user, category=Post.REVIEW, festival=self.f1, title='후기', content='좋아요')
+        Post.objects.create(author=self.user, category=Post.FREE, title='자유', content='글')
+
+        self.login()
+        res = self.client.get('/api/accounts/me/')
+        self.assertEqual(res.data['bookmark_count'], 2)
+        self.assertEqual(res.data['review_count'], 1)  # 자유글은 빼고 후기만
+
+    def test_festival_delete_removes_bookmarks(self):
+        Bookmark.objects.create(user=self.user, festival=self.f3)
+        self.f3.delete()
+        self.assertFalse(Bookmark.objects.exists())

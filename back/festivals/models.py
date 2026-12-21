@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 # 시·도 이름 (축제 region, 회원 선호 지역에서 공통으로 사용)
@@ -39,3 +40,20 @@ class Festival(models.Model):
 
     def __str__(self):
         return f'{self.title} ({self.start_date} ~ {self.end_date})'
+
+
+class Bookmark(models.Model):
+    """찜. 찜한 시각을 저장해 마이페이지에서 최근 찜한 순으로 보여 준다."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='bookmarks')
+    festival = models.ForeignKey(Festival, on_delete=models.CASCADE, related_name='bookmarks')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'festival'], name='unique_bookmark'),
+        ]
+
+    def __str__(self):
+        return f'{self.user} → {self.festival.title}'
