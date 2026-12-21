@@ -2,7 +2,7 @@ import calendar
 from datetime import date
 
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import Http404
 from django.utils import timezone
 from rest_framework.decorators import action
@@ -17,8 +17,8 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 from . import recommendations
 from .models import REGIONS, Bookmark, Festival, Tag
 from .serializers import (
-    FestivalDetailSerializer, FestivalListSerializer, RecommendedFestivalSerializer, TagSerializer,
-    bookmark_context,
+    FestivalDetailSerializer, FestivalListSerializer, FestivalMapSerializer, RecommendedFestivalSerializer,
+    TagSerializer, bookmark_context,
 )
 
 STATUSES = ('ongoing', 'upcoming', 'ended')
@@ -55,6 +55,41 @@ def parse_limit(request, default):
     return limit
 
 
+def filter_festivals(queryset, params, use_region=True):
+    """목록·지도·지역 통계가 같이 쓰는 필터 (keyword, region, tag, month, status)."""
+    keyword = params.get('keyword', '').strip()
+    if keyword:
+        queryset = queryset.filter(Q(title__icontains=keyword) | Q(address__icontains=keyword))
+
+    regions = [r for r in params.getlist('region') if r]
+    if use_region and regions:
+        queryset = queryset.filter(region__in=regions)
+
+    tags = [t for t in params.getlist('tag') if t]
+    if tags:
+        queryset = queryset.filter(tags__name__in=tags).distinct()
+
+    month = params.get('month')
+    if month:
+        first, last = parse_month(month)
+        # 기간이 그 달과 하루라도 겹치면 포함 (시작 ≤ 말일 그리고 종료 ≥ 1일)
+        queryset = queryset.filter(start_date__lte=last, end_date__gte=first)
+
+    status = params.get('status')
+    if status:
+        if status not in STATUSES:
+            raise ValidationError({'status': f"{', '.join(STATUSES)} 중 하나를 입력해 주세요."})
+        today = timezone.localdate()
+        if status == 'ongoing':
+            queryset = queryset.filter(start_date__lte=today, end_date__gte=today)
+        elif status == 'upcoming':
+            queryset = queryset.filter(start_date__gt=today)
+        else:
+            queryset = queryset.filter(end_date__lt=today).order_by('-end_date', 'id')
+
+    return queryset
+
+
 class FestivalViewSet(ReadOnlyModelViewSet):
     """
     GET /api/festivals/       축제 목록
@@ -68,6 +103,7 @@ class FestivalViewSet(ReadOnlyModelViewSet):
     GET  /api/festivals/<id>/  축제 상세
     GET  /api/festivals/<id>/similar/?limit=  비슷한 축제 (지역·테마 기준, 기본 6개)
     POST /api/festivals/<id>/bookmark/  찜 / 찜 취소 (토글)
+    GET  /api/festivals/map/   지도 마커용 좌표 목록 (목록과 같은 필터, 페이지 없음)
     """
 
     pagination_class = FestivalPagination
@@ -108,55 +144,33 @@ class FestivalViewSet(ReadOnlyModelViewSet):
             'bookmark_count': festival.bookmarks.count(),
         })
 
+    @action(detail=False, methods=['get'])
+    def map(self, request):
+        """지도 마커용: 좌표가 있는 축제만, 페이지 없이 가벼운 필드로."""
+        queryset = self.get_queryset().filter(map_x__isnull=False, map_y__isnull=False)
+        context = {'today': timezone.localdate()}
+        return Response(FestivalMapSerializer(queryset, many=True, context=context).data)
+
     def get_queryset(self):
         queryset = Festival.objects.prefetch_related('tags').order_by('start_date', 'id')
-        if self.action != 'list':
-            return queryset
-
-        params = self.request.query_params
-
-        keyword = params.get('keyword', '').strip()
-        if keyword:
-            queryset = queryset.filter(Q(title__icontains=keyword) | Q(address__icontains=keyword))
-
-        regions = [r for r in params.getlist('region') if r]
-        if regions:
-            queryset = queryset.filter(region__in=regions)
-
-        tags = [t for t in params.getlist('tag') if t]
-        if tags:
-            queryset = queryset.filter(tags__name__in=tags).distinct()
-
-        month = params.get('month')
-        if month:
-            first, last = parse_month(month)
-            # 기간이 그 달과 하루라도 겹치면 포함 (시작 ≤ 말일 그리고 종료 ≥ 1일)
-            queryset = queryset.filter(start_date__lte=last, end_date__gte=first)
-
-        status = params.get('status')
-        if status:
-            if status not in STATUSES:
-                raise ValidationError({'status': f"{', '.join(STATUSES)} 중 하나를 입력해 주세요."})
-            today = timezone.localdate()
-            if status == 'ongoing':
-                queryset = queryset.filter(start_date__lte=today, end_date__gte=today)
-            elif status == 'upcoming':
-                queryset = queryset.filter(start_date__gt=today)
-            else:
-                queryset = queryset.filter(end_date__lt=today).order_by('-end_date', 'id')
-
-        bookmarked = params.get('bookmarked')
-        if bookmarked:
-            if bookmarked != 'me':
-                raise ValidationError({'bookmarked': 'me 만 사용할 수 있습니다.'})
-            if not self.request.user.is_authenticated:
-                raise NotAuthenticated('로그인이 필요합니다.')
-            bookmarked_at = Bookmark.objects.filter(
-                user=self.request.user, festival=OuterRef('pk')).values('created_at')[:1]
-            queryset = (queryset.annotate(bookmarked_at=Subquery(bookmarked_at))
-                        .filter(bookmarked_at__isnull=False).order_by('-bookmarked_at', '-id'))
-
+        if self.action in ('list', 'map'):
+            queryset = filter_festivals(queryset, self.request.query_params)
+            queryset = self.filter_bookmarked(queryset)
         return queryset
+
+    def filter_bookmarked(self, queryset):
+        """?bookmarked=me  내가 찜한 축제만, 최근 찜한 순."""
+        bookmarked = self.request.query_params.get('bookmarked')
+        if not bookmarked:
+            return queryset
+        if bookmarked != 'me':
+            raise ValidationError({'bookmarked': 'me 만 사용할 수 있습니다.'})
+        if not self.request.user.is_authenticated:
+            raise NotAuthenticated('로그인이 필요합니다.')
+        bookmarked_at = Bookmark.objects.filter(
+            user=self.request.user, festival=OuterRef('pk')).values('created_at')[:1]
+        return (queryset.annotate(bookmarked_at=Subquery(bookmarked_at))
+                .filter(bookmarked_at__isnull=False).order_by('-bookmarked_at', '-id'))
 
 
 class TagListView(ListAPIView):
@@ -172,6 +186,19 @@ class RegionListView(APIView):
 
     def get(self, request):
         return Response(REGIONS)
+
+
+class RegionStatsView(APIView):
+    """
+    GET /api/regions/stats/  시·도별 축제 수 (전국 지도 색칠용)
+        목록과 같은 필터(keyword, tag, month, status)를 쓰고, region 필터는 무시한다.
+        17개 시·도를 모두 REGIONS 순서로, 축제가 없으면 0.
+    """
+
+    def get(self, request):
+        queryset = filter_festivals(Festival.objects.all(), request.query_params, use_region=False)
+        counts = dict(queryset.order_by().values_list('region').annotate(count=Count('id', distinct=True)))
+        return Response([{'region': region, 'count': counts.get(region, 0)} for region in REGIONS])
 
 
 class RecommendationView(APIView):
