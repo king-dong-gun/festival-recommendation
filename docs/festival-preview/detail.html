@@ -61,25 +61,26 @@
         <section class="block">
           <div class="block-head">
             <h2>축제 후기 <small>3</small></h2>
-            <button class="solid"><span data-icon="edit"></span>후기 쓰기</button>
+            <button class="solid" data-href="write.html"><span data-icon="edit"></span>후기 쓰기</button>
           </div>
           <div class="reviews">
-            <article class="review">
-              <div class="who"><span class="avatar">별</span><strong>별빛산책</strong><span>· 2026.12.19</span></div>
+            <article class="review" data-href="post.html">
+              <div class="who"><span class="avatar p">별</span><strong>별빛산책</strong><span>· 2026.12.19</span></div>
               <h3>퇴근하고 들렀는데 청계천이 완전 다른 곳 같았어요</h3>
               <p>7시쯤 갔는데 사람은 많았지만 줄 서서 볼 정도는 아니었어요. 4구역 미디어아트가 제일 예뻤고, 삼일교 쪽으로 걸어 내려가면서 보는 걸 추천해요.</p>
               <div class="pics" id="pics"></div>
-              <div class="foot"><span><span data-icon="thumb"></span>좋아요 24</span><span><span data-icon="chat"></span>댓글 2</span></div>
-              <div class="comment"><b>축제러버</b>저도 이번 주말에 가 보려고요! 주차는 어디에 하셨어요?</div>
+              <div class="foot"><span><span data-icon="thumb"></span>좋아요 24</span><span><span data-icon="chat"></span>댓글 5</span></div>
+              <div class="comment"><b>서울토박이</b>저도 이번 주말에 가 보려고요! 주차는 어디에 하셨어요?</div>
             </article>
-            <article class="review">
+            <article class="review" data-href="post.html">
               <div class="who"><span class="avatar b">서</span><strong>서울토박이</strong><span>· 2026.12.15</span></div>
               <h3>아이랑 가기 좋아요</h3>
               <p>한지 등 만들기 체험이 있어서 아이가 좋아했어요. 저녁엔 꽤 추우니 따뜻하게 입고 가세요.</p>
               <div class="foot"><span><span data-icon="thumb"></span>좋아요 11</span><span><span data-icon="chat"></span>댓글 0</span></div>
             </article>
           </div>
-          <a class="more-link" href="#">후기 모두 보기 ›</a>
+          <!-- 이 축제 후기만 모아 보기: GET /api/posts/?category=review&festival=845 -->
+          <a class="more-link" href="community.html#festival">후기 모두 보기 ›</a>
         </section>
       </div>
 
@@ -105,9 +106,12 @@
       $id('map-title').textContent = f.title
       $id('map-addr').textContent = f.address
       $id('pics').innerHTML = [854, 850].map(id => `<img src="${festivals.find(x => x.id === id).image_url}" alt="">`).join('')
-      // 비슷한 축제: 같은 테마(태그)가 겹치는 진행 중·예정 축제
-      const similar = festivals.filter(x => x.id !== f.id && x.end_date >= TODAY && x.tags.some(t => f.tags.includes(t))).slice(0, 4)
-      $id('similar').innerHTML = similar.map(row).join('')
+      // 비슷한 축제: 백엔드 similar()와 같이 이 축제의 지역·테마를 선호로 삼아 점수 계산 (자기 자신·같은 이름 제외)
+      // 왜 비슷한지 추천 이유를 함께 보여 줌 (지역 · #테마 · 진행 중/며칠 후 시작)
+      const base = t => t.replace(/\s+/g, '').replace(/^(\d{4}|제?\d+회)/, '')
+      const similar = recommend({ regions: [f.region], tags: f.tags }, 20).filter(x => x.f.id !== f.id && base(x.f.title) !== base(f.title)).slice(0, 4)
+      $id('similar').innerHTML = similar.map(({ f: x, reasons }) => row(x).replace(/<\/span><\/button>$/,
+        `<span class="reasons">${reasons.map(([k, t]) => `<span class="reason ${k}">${t}</span>`).join('')}</span></span></button>`)).join('')
     }
   </script>
 </body>

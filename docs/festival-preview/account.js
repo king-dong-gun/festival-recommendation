@@ -17,6 +17,7 @@ document.querySelector('header').innerHTML = `
       <button data-href="${LOGGED_IN ? 'home-user.html' : 'index.html'}" aria-current="${document.body.dataset.nav === 'home' ? 'page' : 'false'}">홈</button>
       <button data-href="search.html" aria-current="${document.body.dataset.nav === 'search' ? 'page' : 'false'}">축제 찾기</button>
       <button data-href="explore.html" aria-current="${document.body.dataset.nav === 'explore' ? 'page' : 'false'}">축제 둘러보기</button>
+      <button data-href="community.html" aria-current="${document.body.dataset.nav === 'community' ? 'page' : 'false'}">커뮤니티</button>
     </nav>
     <div class="acct">
       <button class="saved" data-href="${LOGGED_IN ? 'mypage.html' : 'login.html'}"><span data-icon="heart"></span><span>찜한 축제</span>${LOGGED_IN ? '<b>3</b>' : ''}</button>
@@ -80,7 +81,9 @@ function themeChips(el, selected) {
 
 // ── 이동 (시안이라 화면끼리만 연결)
 document.addEventListener('click', e => {
-  const heart = e.target.closest('.heart')
+  // 비로그인으로 찜·좋아요·글쓰기를 누르면 로그인 안내 (캡처: 아무 화면#need-login)
+  if (!LOGGED_IN && e.target.closest('.heart, .like-btn, [data-need-login]')) { e.preventDefault(); return openModal('need-login') }
+  const heart = e.target.closest('.heart, .like-btn')
   if (heart) return heart.setAttribute('aria-pressed', heart.getAttribute('aria-pressed') !== 'true')
   const opener = e.target.closest('[data-modal]')
   if (opener) { e.preventDefault(); return openModal(opener.dataset.modal, opener.dataset.step) }
@@ -129,6 +132,20 @@ function closeCapture() {
   document.querySelectorAll('.figma-backdrop, .figma-modal').forEach(el => el.remove())
   document.body.classList.remove('capture')
 }
+
+// ── 로그인 필요 안내 모달 (모든 화면 공통, 스타일은 account.css)
+document.body.insertAdjacentHTML('beforeend', `
+  <dialog class="modal" id="modal-need-login" aria-labelledby="need-login-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <div class="confirm">
+        <span class="ic info" data-icon="heart"></span>
+        <strong id="need-login-title">로그인이 필요해요</strong>
+        <p>찜, 좋아요, 후기 쓰기는 로그인한 뒤에 할 수 있어요.<br>가입하면 선호에 맞춘 축제도 추천해 드려요.</p>
+      </div>
+      <div class="btn-row"><button class="line" data-href="signup.html">회원가입</button><button class="solid" data-href="login.html">로그인</button></div>
+    </div>
+  </dialog>`)
 
 window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon))

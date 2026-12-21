@@ -73,6 +73,35 @@
           <button class="primary" type="submit">비밀번호 변경</button>
         </form>
       </section>
+      <!-- 오류 상태 (캡처: login.html#find:pw-nomatch / #find:pw-expired / #find:pw-limit) -->
+      <section data-step="pw-nomatch">
+        <ol class="steps"><li class="on">본인 확인</li><li>새 비밀번호</li><li>완료</li></ol>
+        <form class="f" data-goto="pw-new">
+          <label>이름<input name="name" autocomplete="name" value="김축제"></label>
+          <label>아이디<input name="username" autocomplete="username" value="festival_lovr" aria-invalid="true"></label>
+          <label>이메일<input name="email" type="email" autocomplete="email" value="festival@example.com"></label>
+          <span class="err">입력한 정보와 일치하는 회원이 없어요.</span>
+          <button class="primary" type="submit">다음</button>
+        </form>
+      </section>
+      <section data-step="pw-expired">
+        <ol class="steps"><li class="done">본인 확인</li><li class="on">새 비밀번호</li><li>완료</li></ol>
+        <div class="result">
+          <span class="ok warn">!</span>
+          <strong>본인 확인 시간이 지났어요</strong>
+          <p>본인 확인 후 30분 안에 새 비밀번호를 정해야 해요.<br>처음부터 다시 진행해 주세요.</p>
+        </div>
+        <div class="btn-row" style="grid-template-columns:1fr"><button class="solid" data-show="pw">다시 본인 확인하기</button></div>
+      </section>
+      <section data-step="pw-limit">
+        <ol class="steps"><li class="on">본인 확인</li><li>새 비밀번호</li><li>완료</li></ol>
+        <div class="result">
+          <span class="ok warn">!</span>
+          <strong>시도 횟수를 넘었어요</strong>
+          <p>아이디·비밀번호 찾기는 1분에 10번까지 할 수 있어요.<br>잠시 후 다시 시도해 주세요.</p>
+        </div>
+        <div class="btn-row"><button class="line" data-close>닫기</button><button class="solid" data-show="pw">다시 시도</button></div>
+      </section>
       <section data-step="pw-done">
         <ol class="steps"><li class="done">본인 확인</li><li class="done">새 비밀번호</li><li class="on">완료</li></ol>
         <div class="result">

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>게시글 | 축제어때</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+  <link rel="stylesheet" href="festival.css">
+  <link rel="stylesheet" href="community.css">
+  <script defer src="data.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="account.js"></script>
+  <script defer src="festival.js"></script>
+  <script defer src="community.js"></script>
+</head>
+<!-- 남의 글: post.html / 내 글(수정·삭제 버튼): post.html#mine / 삭제 확인: post.html#delete, post.html#delete:comment -->
+<!-- 실제 화면: GET /api/posts/<id>/, POST /api/posts/<id>/like/, GET·POST /api/posts/<id>/comments/, PATCH·DELETE /api/comments/<id>/ -->
+<body data-view="post" data-auth="user" data-nav="community">
+  <header></header>
+  <main class="wrap">
+    <div class="crumb">커뮤니티<span data-icon="right"></span><span id="crumb-cat"></span></div>
+    <div class="detail-body" style="margin-top:0">
+      <article>
+        <div class="post-head">
+          <div class="labels" id="labels"></div>
+          <h1 id="title"></h1>
+          <div class="who-row" id="who"></div>
+        </div>
+        <div id="fest"></div>
+        <div class="post-content" id="content"></div>
+        <div class="gallery" id="gallery"></div>
+        <div class="post-actions">
+          <button class="like-btn" id="like"></button>
+          <span class="cnt" id="ccount"></span>
+          <button class="btn-line share"><span data-icon="share"></span>공유</button>
+          <button class="btn-line" data-href="community.html">목록</button>
+        </div>
+
+        <section class="comments">
+          <h2>댓글 <em id="ccount2"></em></h2>
+          <form class="f cbox">
+            <span class="avatar md">축</span>
+            <div class="box">
+              <textarea placeholder="따뜻한 댓글을 남겨 주세요." aria-label="댓글"></textarea>
+              <div class="row-end"><span>0 / 1000</span><button class="send" type="submit">등록</button></div>
+            </div>
+          </form>
+          <div id="clist"></div>
+        </section>
+      </article>
+
+      <aside class="side-stack">
+        <div class="aside-card" style="position:static">
+          <h3 id="more-title">이 축제의 다른 후기</h3>
+          <div id="more"></div>
+        </div>
+        <div class="write-cta">
+          <strong>이 축제에 다녀오셨나요?</strong>
+          <p>사진과 함께 후기를 남겨 다른 분들의 축제 계획을 도와주세요.</p>
+          <button class="btn-red" data-href="write.html"><span data-icon="edit"></span>후기 쓰기</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- 삭제 확인 (게시글 / 댓글) -->
+  <dialog class="modal" id="modal-delete" aria-labelledby="del-title">
+    <div>
+      <button class="close" aria-label="닫기" data-icon="close"></button>
+      <section data-step="post">
+        <div class="confirm">
+          <span class="ic" data-icon="trash"></span>
+          <strong id="del-title">게시글을 삭제할까요?</strong>
+          <p>올린 사진과 달린 댓글도 함께 삭제되고,<br>삭제한 글은 되돌릴 수 없어요.</p>
+        </div>
+        <div class="btn-row"><button class="line" data-close>취소</button><button class="danger" data-href="community.html">삭제하기</button></div>
+      </section>
+      <section data-step="comment">
+        <div class="confirm">
+          <span class="ic" data-icon="trash"></span>
+          <strong>댓글을 삭제할까요?</strong>
+          <p>답글이 달린 댓글은 내용만 지워지고<br>"삭제된 댓글입니다"로 표시돼요.</p>
+        </div>
+        <div class="btn-row"><button class="line" data-close>취소</button><button class="danger" data-close>삭제하기</button></div>
+      </section>
+    </div>
+  </dialog>
+
+  <footer class="wrap">축제어때 · 2026년 12월 21일 기준 시안<span>축제 정보와 사진 출처　한국관광공사 TourAPI</span></footer>
+  <script>
+    // 댓글 예시: replies = 대댓글(한 단계), deleted = 대댓글이 달린 채로 지워진 댓글
+    const COMMENTS = {
+      101: [
+        { who: '서울토박이', date: '2026.12.19 21:14', text: '저도 이번 주말에 가 보려고요! 주차는 어디에 하셨어요?', replyOpen: true, replies: [
+          { who: '별빛산책', date: '2026.12.19 21:40', text: '을지로 공영주차장에 대고 10분 정도 걸어갔어요. 그래도 대중교통이 제일 편해요!' },
+          { who: '축제러버', date: '2026.12.20 09:02', text: '저도 참고할게요. 감사해요!' },
+        ] },
+        { deleted: true, date: '2026.12.19 22:05', replies: [
+          { who: '겨울여행자', date: '2026.12.19 22:30', text: '맞아요, 평일 저녁이 훨씬 한산했어요.' },
+        ] },
+        { who: '축제러버', date: '2026.12.20 10:11', text: '사진 너무 예뻐요. 4구역 사진은 몇 시쯤 찍으신 거예요?', replies: [] },
+      ],
+      107: [
+        { who: '겨울여행자', date: '2026.12.12 20:01', text: '맨손 잡기 두 마리면 대단한데요! 장갑은 따로 챙겨 가야 하나요?', replies: [
+          { who: '축제러버', date: '2026.12.12 20:30', text: '현장에서 빌려줘요. 여벌 양말은 꼭 챙기세요!' },
+        ] },
+      ],
+    }
+
+    window.pageInit = () => {
+      const mine = location.hash === '#mine'
+      const p = POSTS.find(x => x.id === (mine ? 107 : 101))
+      const f = p.festival && fest(p.festival)
+      const $ = id => document.getElementById(id)
+      $('crumb-cat').textContent = CATEGORY[p.category]
+      $('labels').innerHTML = `<span class="cat ${p.category}">${CATEGORY[p.category]}</span>`
+      $('title').textContent = p.title
+      $('who').innerHTML = `${avatar(p.author, 'md')}<b>${p.author}</b><span>${p.date}${mine ? ' · 수정됨' : ''}</span>`
+        + (mine ? `<span class="mine"><button data-href="write.html#edit">수정</button><button class="del" data-modal="delete" data-step="post">삭제</button></span>` : '')
+      $('fest').innerHTML = f ? festCard(f) : ''
+      $('content').textContent = p.content
+      $('gallery').innerHTML = (p.images || []).map(id => `<img src="${img(id)}" alt="">`).join('')
+      $('like').setAttribute('aria-pressed', !!p.liked)
+      $('like').innerHTML = `${icon('heart')}좋아요 ${p.likes}`
+      $('ccount').innerHTML = `${icon('chat')}댓글 ${p.comments}`
+      $('ccount2').textContent = p.comments
+
+      const tools = c => c.who === ME.nickname
+        ? `<button>${icon('edit')}수정</button><button class="del" data-modal="delete" data-step="comment">${icon('trash')}삭제</button>`
+        : ''
+      const item = (c, isReply) => c.deleted
+        ? `<div class="c-item deleted"><span class="avatar md"></span><div class="c-body"><p>삭제된 댓글입니다.</p>${replies(c)}</div></div>`
+        : `<div class="c-item">${isReply ? `<span class="arrow">${icon('reply')}</span>` : ''}${avatar(c.who, 'md')}<div class="c-body">
+            <div class="c-who"><b>${c.who}</b>${c.who === p.author ? '<span class="writer">작성자</span>' : ''}<span>${c.date}</span></div>
+            <p>${c.text}</p>
+            <div class="c-tools">${isReply ? '' : `<button>${icon('reply')}답글</button>`}${tools(c)}</div>
+            ${isReply ? '' : replies(c)}
+          </div></div>`
+      const replyForm = `<form class="f cbox">${avatar(ME.nickname, 'sm')}<div class="box"><textarea placeholder="답글을 남겨 주세요." aria-label="답글"></textarea><div class="row-end"><span>0 / 1000</span><button class="send" type="submit">답글 등록</button></div></div></form>`
+      function replies(c) {
+        const list = c.replies || []
+        if (!list.length && !c.replyOpen) return ''
+        return `<div class="replies">${list.map(r => item(r, true)).join('')}${c.replyOpen ? replyForm : ''}</div>`
+      }
+      $('clist').innerHTML = (COMMENTS[p.id] || []).map(c => item(c)).join('')
+
+      const others = POSTS.filter(x => x.festival === p.festival && x.id !== p.id)
+      $('more').innerHTML = others.length ? others.map(x => postLine(x, false)).join('') : '<p class="desc" style="color:var(--muted);font-size:14px">아직 다른 후기가 없어요.</p>'
+      if (!f) $('more-title').textContent = '다른 글'
+      document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon))
+    }
+  </script>
+</body>
+</html>
