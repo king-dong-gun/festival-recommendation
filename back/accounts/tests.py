@@ -99,6 +99,12 @@ class AccountsAPITest(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('email', res.data)
 
+    def test_signup_password_similar_to_username(self):
+        res = self.signup(username='festival2026', password1='festival2026!', password2='festival2026!')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('password1', res.data)  # non_field_errors 가 아니라 비밀번호 필드 오류
+        self.assertFalse(User.objects.exists())
+
     def test_signup_password_mismatch(self):
         res = self.signup(password2='different!2026')
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)

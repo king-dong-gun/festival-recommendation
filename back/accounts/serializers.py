@@ -1,5 +1,6 @@
 from dj_rest_auth.registration.serializers import RegisterSerializer
 from rest_framework import serializers
+from rest_framework.settings import api_settings
 
 from festivals.models import REGIONS, Tag
 
@@ -83,6 +84,18 @@ class SignupSerializer(RegisterSerializer):
 
     def custom_signup(self, request, user):
         user.preferred_tags.set(self.validated_data.get('preferred_tags', []))
+
+    def save(self, request):
+        # 아이디·이메일 유사도 검사는 저장 단계에서 돌아 non_field_errors 로 나온다.
+        # 프론트가 비밀번호 입력란 아래에 표시할 수 있도록 password1 오류로 옮긴다.
+        try:
+            return super().save(request)
+        except serializers.ValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, dict) and set(detail) == {api_settings.NON_FIELD_ERRORS_KEY}:
+                raise serializers.ValidationError(
+                    {'password1': detail[api_settings.NON_FIELD_ERRORS_KEY]})
+            raise
 
 
 class MeSerializer(serializers.ModelSerializer):
