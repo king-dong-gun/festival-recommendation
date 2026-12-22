@@ -11,7 +11,7 @@ from community.services import remove_user_content
 
 from .serializers import (
     AvailabilitySerializer, FindPasswordSerializer, FindUsernameSerializer, MeSerializer,
-    ResetPasswordSerializer, WithdrawSerializer,
+    PasswordCheckSerializer, ResetPasswordSerializer, WithdrawSerializer,
 )
 
 
@@ -45,6 +45,18 @@ class AvailabilityView(APIView):
 
     def get(self, request):
         serializer = AvailabilitySerializer(data=request.query_params, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.result())
+
+
+class PasswordCheckView(APIView):
+    """POST /api/accounts/check/password/  {password} → {valid, messages}
+
+    비밀번호가 주소(로그)에 남지 않도록 GET 이 아니라 POST 로 받는다.
+    """
+
+    def post(self, request):
+        serializer = PasswordCheckSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(serializer.result())
 

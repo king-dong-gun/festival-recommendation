@@ -102,22 +102,13 @@ DATABASES = {
 }
 
 
-# Password validation
+# Password validation: 8자 이상, 문자로만 X, 숫자로만 X (accounts/validators.py)
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
-    },
+    {'NAME': 'accounts.validators.MinimumLengthValidator'},
+    {'NAME': 'accounts.validators.NotOnlyLettersValidator'},
+    {'NAME': 'accounts.validators.NotOnlyDigitsValidator'},
 ]
 
 
