@@ -23,6 +23,7 @@ LOGIN_URL = '/api/accounts/login/'
 LOGOUT_URL = '/api/accounts/logout/'
 ME_URL = '/api/accounts/me/'
 CHECK_URL = '/api/accounts/check/'
+CHECK_PASSWORD_URL = '/api/accounts/check/password/'
 PASSWORD_CHANGE_URL = '/api/accounts/password/change/'
 FIND_USERNAME_URL = '/api/accounts/find/username/'
 FIND_PASSWORD_URL = '/api/accounts/find/password/'
@@ -118,11 +119,44 @@ class AccountsAPITest(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('email', res.data)
 
-    def test_signup_password_similar_to_username(self):
-        res = self.signup(username='festival2026', password1='festival2026!', password2='festival2026!')
-        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn('password1', res.data)  # non_field_errors 가 아니라 비밀번호 필드 오류
+    def test_signup_password_rules(self):
+        # 8자 미만 · 문자로만 · 숫자로만 → 비밀번호 필드 오류
+        for password in ('fest!26', 'festivalonly', '20261222'):
+            res = self.signup(password1=password, password2=password)
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, password)
+            self.assertIn('password1', res.data)
         self.assertFalse(User.objects.exists())
+
+        # 아이디와 비슷해도 규칙만 맞으면 가입된다
+        res = self.signup(username='festival2026', password1='festival2026!', password2='festival2026!')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+
+    def test_check_password(self):
+        cases = {
+            'festival!2026': True,
+            'festa2026': True,     # 문자 + 숫자
+            'festival!': True,     # 문자 + 특수문자
+            'fest!26': False,      # 8자 미만
+            'festivalonly': False, # 문자로만
+            '축제어때정말좋아요': False,  # 한글도 문자로 본다
+            '20261222': False,     # 숫자로만
+        }
+        for password, valid in cases.items():
+            res = self.client.post(CHECK_PASSWORD_URL, {'password': password}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res.data['valid'], valid, password)
+            self.assertEqual(bool(res.data['messages']), not valid)
+
+        res = self.client.post(CHECK_PASSWORD_URL, {'password': 'fest'}, format='json')
+        self.assertEqual(res.data['messages'], [
+            '비밀번호는 8자 이상으로 입력해 주세요.',
+            '문자로만 된 비밀번호는 쓸 수 없어요. 숫자나 특수문자를 섞어 주세요.',
+        ])
+
+        res = self.client.post(CHECK_PASSWORD_URL, {}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        res = self.client.get(CHECK_PASSWORD_URL, {'password': 'festival!2026'})
+        self.assertEqual(res.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def test_signup_password_mismatch(self):
         res = self.signup(password2='different!2026')
