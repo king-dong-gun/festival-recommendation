@@ -2,6 +2,8 @@ import re
 
 from dj_rest_auth.registration.serializers import RegisterSerializer
 from django.contrib.auth.forms import SetPasswordForm
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -122,7 +124,7 @@ class SignupSerializer(RegisterSerializer):
         user.preferred_tags.set(self.validated_data.get('preferred_tags', []))
 
     def save(self, request):
-        # 아이디·이메일 유사도 검사는 저장 단계에서 돌아 non_field_errors 로 나온다.
+        # 저장 단계의 비밀번호 검사(회원 정보와 함께 다시 검사)는 non_field_errors 로 나온다.
         # 프론트가 비밀번호 입력란 아래에 표시할 수 있도록 password1 오류로 옮긴다.
         try:
             return super().save(request)
@@ -226,6 +228,22 @@ class AvailabilitySerializer(serializers.Serializer):
         label = self.LABELS[field]
         message = f'사용할 수 있는 {label}이에요.' if available else f'이미 사용 중인 {label}이에요.'
         return {'field': field, 'available': available, 'message': message}
+
+
+class PasswordCheckSerializer(serializers.Serializer):
+    """POST /api/accounts/check/password/  {password} → 비밀번호 규칙에 맞는지
+
+    회원가입 2단계에서 다음 단계로 넘어가기 전에 미리 검사한다. (가입 때와 같은 규칙)
+    """
+
+    password = serializers.CharField(max_length=128, trim_whitespace=False, write_only=True)
+
+    def result(self):
+        try:
+            validate_password(self.validated_data['password'])
+        except DjangoValidationError as exc:
+            return {'valid': False, 'messages': list(exc.messages)}
+        return {'valid': True, 'messages': []}
 
 
 class FindUsernameSerializer(serializers.Serializer):
