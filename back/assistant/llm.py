@@ -36,7 +36,7 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
   "date_label": "날짜를 짧게 (예: 이번 주말, 12월, 다음 달)" 또는 null,
   "tags": [테마 목록에 있는 이름만, 최대 2개],
   "keyword": "축제 이름이나 장소 (예: 벚꽃, 광안리)" 또는 null,
-  "free": true | false,
+  "fee": "free" | "partial" | "paid" | null,
   "sort": "default" | "popular" | "soon" | "reviews" | "distance",
   "basis": null | "bookmarks" | "reviews" | "preferences",
   "transit": true | false,
@@ -54,7 +54,8 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
 - 테마: 분위기를 테마 목록에서 골라. 예) 불꽃놀이·빛축제→야경, 아이랑·가족→체험·가족, 벚꽃·단풍→꽃·자연.
   테마로 옮기기 어려운 구체적인 말(벚꽃, 산천어, 커피)은 keyword 에 넣어.
 - keyword: 낱말 한두 개만. "축제", "행사" 같은 말과 regions 에 넣은 시·도 이름은 빼.
-- free: "무료", "돈 안 드는"이면 true.
+- fee: "무료", "돈 안 드는"→free, "일부 유료", "부분 유료", "체험만 유료"→partial,
+  "유료", "돈 내는", "입장료 있는"→paid, 요금을 말하지 않았으면 null.
 - sort: "인기", "사람 많이 찜한"→popular, "곧 열리는", "날짜가 가까운", "시작일 순"→soon, "후기 많은"→reviews,
   "가까운 곳", "거리순", "거리상으로", "내 근처", "주변"→distance, 그 밖에는 default.
   "가까운"이 날짜인지 거리인지 애매하면 distance.
