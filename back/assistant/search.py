@@ -36,7 +36,12 @@ BASES = {
     'reviews': '후기를 쓴 축제와 비슷한',
     'preferences': '내 취향에 맞는',
 }
-FREE_TYPES = ('free', 'partial')
+# 요금 조건: 무료는 '일부 유료'(무료 + 일부 체험 유료)까지, 일부 유료·유료는 그것만
+FEES = {
+    'free': ('무료', ('free', 'partial')),
+    'partial': ('일부 유료', ('partial',)),
+    'paid': ('유료', ('paid',)),
+}
 ONGOING = '진행 중'
 STOPWORDS = {'축제', '행사', '페스티벌', '축제들'}
 
@@ -60,7 +65,7 @@ class Conditions:
     date_label: str = None
     tags: list = field(default_factory=list)
     keyword: str = None
-    free: bool = False
+    fee: str = None  # free / partial / paid / None
     sort: str = 'default'
     basis: str = None
     location: tuple = None  # (위도, 경도) 가까운 순 정렬용, filters(→ LLM)에는 넣지 않는다
@@ -73,7 +78,7 @@ class Conditions:
             'date_label': self.date_label,
             'tags': self.tags,
             'keyword': self.keyword,
-            'free': self.free,
+            'fee': self.fee,
             'sort': self.sort,
             'basis': self.basis,
         }
@@ -84,8 +89,8 @@ class Conditions:
             chips.append(self.date_label or date_text(self.start, self.end))
         if self.keyword:
             chips.append(f"'{self.keyword}'")
-        if self.free:
-            chips.append('무료')
+        if self.fee:
+            chips.append(FEES[self.fee][0])
         chips += [f'#{tag}' for tag in self.tags]
         if SORTS.get(self.sort):
             chips.append(SORTS[self.sort])
@@ -147,7 +152,7 @@ def clean(raw, tag_names):
         date_label=_text(raw.get('date_label'), MAX_LABEL) if start else None,
         tags=_names(raw.get('tags'), tag_names, MAX_TAGS),
         keyword=_text(raw.get('keyword'), MAX_KEYWORD),
-        free=raw.get('free') is True,
+        fee=raw.get('fee') if raw.get('fee') in FEES else ('free' if raw.get('free') is True else None),
         sort=sort,
         basis=basis,
     )
@@ -165,8 +170,8 @@ def _queryset(cond, today, start=None, end=None):
         queryset = queryset.filter(Q(title__icontains=word) | Q(address__icontains=word)
                                    | Q(event_place__icontains=word) | Q(overview__icontains=word)
                                    | Q(program__icontains=word))
-    if cond.free:
-        queryset = queryset.filter(fee_type__in=FREE_TYPES)
+    if cond.fee:
+        queryset = queryset.filter(fee_type__in=FEES[cond.fee][1])
     if cond.sort == 'distance':
         queryset = queryset.filter(map_x__isnull=False, map_y__isnull=False)
     if start:
@@ -277,7 +282,7 @@ def _relaxations(cond):
     current, dropped = cond, []
     for attr, empty, label in (('tags', [], lambda c: ' '.join(f'#{t}' for t in c.tags)),
                                ('keyword', None, lambda c: f"'{c.keyword}'"),
-                               ('free', False, lambda c: '무료'),
+                               ('fee', None, lambda c: FEES[c.fee][0]),
                                ('regions', [], lambda c: '·'.join(c.regions))):
         if getattr(current, attr):
             dropped.append(label(current))
@@ -325,7 +330,7 @@ def basis_preference(user, basis):
 def _suggestions(cond, user):
     candidates = []
     candidates.append('다음 달은?' if cond.start else '이번 주말 축제')
-    if not cond.free:
+    if not cond.fee:
         candidates.append('무료 축제만')
     if cond.sort != 'popular' and not cond.basis:
         candidates.append('찜 많은 순으로')
@@ -400,7 +405,7 @@ def answer(raw, previous, user, today, location=None):
 
     if last_year:
         notes.append(NOTE_LAST_YEAR)
-    if cond.free and any(f.fee_type == 'partial' for f in festivals):
+    if cond.fee in ('free', 'partial') and any(f.fee_type == 'partial' for f in festivals):
         notes.append(NOTE_PARTIAL)
     if any(f.fee_type == 'unknown' for f in festivals):
         notes.append(NOTE_UNKNOWN)

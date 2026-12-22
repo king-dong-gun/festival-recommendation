@@ -20,7 +20,7 @@ URL = '/api/assistant/'
 def condition(**values):
     """LLM 응답 흉내: 기본은 조건 없는 검색"""
     return {'intent': 'search', 'reset': True, 'regions': [], 'start': None, 'end': None, 'date_label': None,
-            'tags': [], 'keyword': None, 'free': False, 'sort': 'default', 'basis': None,
+            'tags': [], 'keyword': None, 'fee': None, 'sort': 'default', 'basis': None,
             'transit': False, 'plan': False, **values}
 
 
@@ -65,7 +65,7 @@ class AssistantAPITest(APITestCase):
         return [f['title'] for f in response.data['festivals']]
 
     def test_search(self):
-        response, extract = self.ask(condition(regions=['부산'], tags=['야경'], free=True, transit=True))
+        response, extract = self.ask(condition(regions=['부산'], tags=['야경'], fee='free', transit=True))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(self.titles(response), ['부산 빛축제'])  # 끝난 축제는 빠짐
         card = response.data['festivals'][0]
@@ -101,9 +101,35 @@ class AssistantAPITest(APITestCase):
         self.assertIsNone(filters['basis'])
 
     def test_free_includes_partial_with_note(self):
-        response, _ = self.ask(condition(regions=['부산'], free=True))
+        response, _ = self.ask(condition(regions=['부산'], fee='free'))
         self.assertEqual(self.titles(response), ['부산 빛축제', '부산 먹거리 장터'])
         self.assertIn(search.NOTE_PARTIAL, response.data['notes'])
+
+    def test_paid_only(self):
+        # 유료를 물으면 무료·일부 유료·정보 없음 축제는 빠진다
+        Festival.objects.filter(pk=self.seoul_night.pk).update(fee_type='paid')
+        response, _ = self.ask(condition(fee='paid'))
+        self.assertEqual(self.titles(response), ['서울 빛초롱'])
+        self.assertEqual(response.data['chips'], ['유료'])
+        self.assertEqual(response.data['filters']['fee'], 'paid')
+        self.assertNotIn(search.NOTE_PARTIAL, response.data['notes'])
+
+    def test_partial_only(self):
+        # 일부 유료를 물으면 일부 유료만 (무료·유료 제외)
+        Festival.objects.filter(pk=self.seoul_night.pk).update(fee_type='paid')
+        response, _ = self.ask(condition(fee='partial'))
+        self.assertEqual(self.titles(response), ['부산 먹거리 장터'])
+        self.assertEqual(response.data['chips'], ['일부 유료'])
+        self.assertIn(search.NOTE_PARTIAL, response.data['notes'])
+
+    def test_paid_relaxed_when_none(self):
+        response, _ = self.ask(condition(fee='paid', regions=['부산']))
+        self.assertIn('유료 조건을 빼고', response.data['reply'])
+
+    def test_old_free_filter(self):
+        # 예전 응답의 filters(free: true)를 보내도 무료 조건으로 읽는다
+        _, extract = self.ask(condition(), filters={'free': True})
+        self.assertEqual(extract.call_args.args[1]['fee'], 'free')
 
     def test_unknown_fee_note(self):
         response, _ = self.ask(condition(regions=['서울']))
