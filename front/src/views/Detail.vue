@@ -5,6 +5,7 @@ import { useData, dates, state, copy, feeLabel } from '../composables/data'
 import Bookmark from '../components/Bookmark.vue'
 import PostRow from '../components/PostRow.vue'
 import KakaoMap from '../components/KakaoMap.vue'
+import ShareButton from '../components/ShareButton.vue'
 const id = useRoute().params.id
 const {
   result: f,
@@ -29,9 +30,6 @@ const {
     return { ...item, reviews, similar, points, link }
   },
 )
-function share() {
-  copy(location.href)
-}
 </script>
 <template>
   <main class="wrap page">
@@ -88,8 +86,7 @@ function share() {
             </div>
           </dl>
           <div class="detail-actions">
-            <Bookmark :f detail /><button class="line" @click="share"><Icon name="share" />공유</button
-            ><a class="solid" :href="f.link" target="_blank" rel="noopener"
+            <Bookmark :f detail /><ShareButton :f="f" /><a class="solid" :href="f.link" target="_blank" rel="noopener"
               ><Icon name="route" />카카오맵 길찾기</a
             >
           </div>
