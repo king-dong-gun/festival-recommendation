@@ -2,7 +2,7 @@
 import { reactive } from 'vue'
 import { get, errorText } from '../api'
 const model = defineModel()
-defineProps({ names: Array, errors: Object, check: Boolean })
+defineProps({ names: Array, errors: Object, check: Boolean, disabled: Boolean })
 const labels = {
   username: '아이디',
   name: '이름',
@@ -33,6 +33,7 @@ async function verify(k) {
       ><input
         v-model="model[key]"
         :name="key"
+        :disabled="disabled"
         :type="key.includes('password') ? 'password' : key === 'email' ? 'email' : 'text'"
         :placeholder="labels[key] + ' 입력'"
         required
@@ -42,7 +43,7 @@ async function verify(k) {
       <button
         v-if="check && ['username', 'email', 'nickname'].includes(key)"
         type="button"
-        :disabled="!model[key]"
+        :disabled="disabled || !model[key]"
         @click="verify(key)"
       >
         중복 확인

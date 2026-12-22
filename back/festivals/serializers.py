@@ -57,7 +57,10 @@ class FestivalDetailSerializer(serializers.ModelSerializer):
 
 
 class RecommendedFestivalSerializer(FestivalListSerializer):
-    """추천 결과: 목록 항목 + 점수·추천 이유·출처(upcoming / seasonal)."""
+    """추천 결과: 목록 항목 + 점수·추천 이유·출처(upcoming / seasonal / popular).
+
+    popular 의 score 는 찜 수.
+    """
 
     score = serializers.IntegerField(read_only=True)
     reasons = serializers.ListField(child=serializers.CharField(), read_only=True)

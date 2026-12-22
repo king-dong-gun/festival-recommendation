@@ -29,6 +29,12 @@ const redirect = computed(() =>
     ? route.query.redirect
     : '/',
 )
+function clearFieldError({ target }) {
+  if (!signup || step.value !== 2) return
+  delete errors.value[target.name]
+  if (target.name === 'password1') delete errors.value.password2
+  message.value = ''
+}
 async function submit() {
   if (busy.value) return
   message.value = ''
@@ -41,15 +47,23 @@ async function submit() {
     }
     if (signup && step.value === 2) {
       if (values.value.password1 !== values.value.password2) {
-        message.value = '비밀번호가 일치하지 않아요.'
+        errors.value.password2 = ['비밀번호가 일치하지 않아요.']
         return
       }
-      for (const key of ['username', 'nickname', 'email']) {
-        const r = await get('accounts/check/', { [key]: values.value[key] })
-        if (!r.available) {
-          message.value = r.message
-          return
-        }
+      const [password, ...checks] = await Promise.all([
+        post('accounts/check/password/', { password: values.value.password1 }),
+        ...['username', 'nickname', 'email'].map((key) =>
+          get('accounts/check/', { [key]: values.value[key] }),
+        ),
+      ])
+      if (!password.valid) {
+        errors.value.password1 = [password.messages.join(' ')]
+        return
+      }
+      const unavailable = checks.find((check) => !check.available)
+      if (unavailable) {
+        message.value = unavailable.message
+        return
       }
       step.value++
       return
@@ -61,6 +75,10 @@ async function submit() {
     router.replace(redirect.value)
   } catch (e) {
     errors.value = e.response?.data || {}
+    if (signup && step.value === 2 && errors.value.password) {
+      errors.value = { password1: errors.value.password }
+      return
+    }
     if (signup && names.some((k) => errors.value[k])) step.value = 2
     message.value =
       Object.keys(errors.value).some((k) => names.includes(k)) && signup
@@ -129,7 +147,7 @@ async function recover() {
             {{ t }}
           </li>
         </ol>
-        <form class="f" @submit.prevent="submit">
+        <form class="f" @submit.prevent="submit" @input="clearFieldError">
           <p role="alert" v-if="message" class="err">{{ message }}</p>
           <Fields v-if="!signup" :names="['username', 'password']" v-model="values" :errors />
           <div v-else-if="step === 1" class="agree">
@@ -149,7 +167,7 @@ async function recover() {
               동의 (필수)</label
             >
           </div>
-          <Fields v-else-if="step === 2" :names v-model="values" :errors check />
+          <Fields v-else-if="step === 2" :names v-model="values" :errors :disabled="busy" check />
           <template v-else
             ><p>선택 사항이에요. 지역과 테마를 각각 최대 3개 골라 주세요.</p>
             <Preferences v-model="values"
@@ -159,6 +177,7 @@ async function recover() {
           </button>
           <button
             v-if="signup && step > 1"
+            :disabled="busy"
             type="button"
             class="muted"
             @click="previousStep"

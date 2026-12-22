@@ -203,22 +203,23 @@ class RegionStatsView(APIView):
 
 class RecommendationView(APIView):
     """
-    GET /api/recommendations/?limit=  맞춤 추천 (기본 12개)
-        로그인 + 선호 지역·테마가 있으면 선호 기준, 아니면 개최 시기 기준.
+    GET /api/recommendations/?limit=  추천 (기본 12개)
+        mode = personalized: 로그인 회원의 선호 지역·테마 + 찜·후기한 축제 기준 맞춤 추천
+        mode = popular: 비로그인이거나 선호·찜·후기가 없으면 찜 많은 순 인기 추천
+        interests: 찜·후기한 축제에서 많이 나온 지역·테마 (비로그인은 빈 목록)
     """
 
     def get(self, request):
         user = request.user
-        pref = recommendations.Preference()
-        if user.is_authenticated:
-            pref = recommendations.Preference(
-                regions=list(user.preferred_regions or []),
-                tag_ids=set(user.preferred_tags.values_list('id', flat=True)),
-            )
+        pref = (recommendations.build_preference(user) if user.is_authenticated
+                else recommendations.Preference())
         limit = parse_limit(request, default=12)
         results = recommendations.recommend(pref, timezone.localdate(), limit)
+        personalized = not pref.is_empty
         return Response({
-            'personalized': not pref.is_empty,
+            'mode': 'personalized' if personalized else 'popular',
+            'personalized': personalized,
+            'interests': pref.interests(),
             'results': RecommendedFestivalSerializer(
                 results, many=True, context=bookmark_context(request)).data,
         })
