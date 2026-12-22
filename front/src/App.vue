@@ -1,5 +1,6 @@
 <script setup>
 import UserAvatar from './components/UserAvatar.vue'
+import Assistant from './components/Assistant.vue'
 import { ref } from 'vue'
 import { useSession } from './stores/session'
 import { useRouter } from 'vue-router'
@@ -75,5 +76,6 @@ async function logout() {
   </header>
   <RouterView v-if="!$route.meta.auth || session.key" :key="$route.path + '-' + !!session.key" />
   <footer class="wrap">축제어때 · 전국 지역 축제 가이드<span>출처: 한국관광공사 TourAPI</span></footer>
+  <Assistant />
   <div v-if="toast" role="status" class="notice">{{ toast }}</div>
 </template>
