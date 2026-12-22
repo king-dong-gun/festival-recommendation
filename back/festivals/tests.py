@@ -250,10 +250,12 @@ class RecommendationAPITest(APITestCase):
     def titles(self, res):
         return [item['title'] for item in res.data['results']]
 
-    def test_anonymous_uses_date_only(self):
+    def test_anonymous_without_bookmarks_uses_date(self):
         res = self.client.get(self.URL)
         self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['mode'], 'popular')
         self.assertFalse(res.data['personalized'])
+        self.assertEqual(res.data['interests'], {'regions': [], 'tags': []})
         titles = self.titles(res)
         scores = {item['title']: item['score'] for item in res.data['results']}
         # 진행 중·7일 내 시작(+2)이 먼저
@@ -267,9 +269,30 @@ class RecommendationAPITest(APITestCase):
         self.assertEqual(sources, ['upcoming'] * 5 + ['seasonal'])
         self.assertEqual(titles[4], '서울 맛 축제')
 
+    def test_anonymous_popular_by_bookmark_count(self):
+        from accounts.models import User
+
+        fans = [User.objects.create_user(username=f'fan{i}', password='festival!2026', email=f'fan{i}@example.com',
+                                         name='팬', nickname=f'팬{i}') for i in range(2)]
+        for fan in fans:
+            Bookmark.objects.create(user=fan, festival=self.jeju_flower)
+        Bookmark.objects.create(user=fans[0], festival=self.seoul_food_far)
+        Bookmark.objects.create(user=fans[0], festival=self.sejong_last_year)  # 끝난 축제는 인기 대상 아님
+
+        res = self.client.get(self.URL)
+        results = res.data['results']
+        self.assertEqual([r['title'] for r in results[:2]], ['제주 유채 축제', '서울 맛 축제'])
+        self.assertEqual([r['source'] for r in results[:2]], ['popular', 'popular'])
+        self.assertEqual(results[0]['score'], 2)
+        self.assertEqual(results[0]['reasons'][0], '찜 2개')
+        # 찜이 없는 축제는 그 뒤에 가까운 날짜순으로 채움
+        self.assertEqual(results[2]['source'], 'upcoming')
+        self.assertEqual(results[2]['title'], '서울 빛 축제')
+
     def test_personalized_ranks_preference_matches_first(self):
         self.client.force_authenticate(self.user)
         res = self.client.get(self.URL)
+        self.assertEqual(res.data['mode'], 'personalized')
         self.assertTrue(res.data['personalized'])
         first = res.data['results'][0]
         self.assertEqual(first['title'], '서울 빛 축제')  # 지역 + 테마 + 진행 중
@@ -302,7 +325,88 @@ class RecommendationAPITest(APITestCase):
         self.user.save()
         self.user.preferred_tags.clear()
         self.client.force_authenticate(self.user)
-        self.assertFalse(self.client.get(self.URL).data['personalized'])
+        res = self.client.get(self.URL)
+        self.assertFalse(res.data['personalized'])
+        self.assertEqual(res.data['mode'], 'popular')
+
+    # ---------------------------------------------------------------- 찜·후기 기반 개인화
+    def plain_user(self):
+        from accounts.models import User
+
+        return User.objects.create_user(username='plain01', password='festival!2026', email='plain@example.com',
+                                        name='선호없음', nickname='선호없음')
+
+    def test_bookmarks_personalize_without_saved_preferences(self):
+        user = self.plain_user()
+        Bookmark.objects.create(user=user, festival=self.busan_night_soon)  # 부산 · #야경
+        self.client.force_authenticate(user)
+        res = self.client.get(self.URL)
+        self.assertEqual(res.data['mode'], 'personalized')
+        self.assertEqual(res.data['interests'], {'regions': [{'name': '부산', 'count': 1}],
+                                                 'tags': [{'name': '야경', 'count': 1}]})
+        titles = self.titles(res)
+        self.assertNotIn('부산 불빛 축제', titles)  # 이미 찜한 축제는 추천하지 않음
+        first = res.data['results'][0]
+        self.assertEqual(first['title'], '서울 빛 축제')  # #야경 +1, 진행 중 +2
+        self.assertEqual(first['score'], 1 + 2)
+        self.assertEqual(first['reasons'], ['#야경', '내 찜·후기와 비슷해요', '진행 중'])
+
+    def test_activity_score_is_capped_and_beats_saved_preference(self):
+        # 선호는 서울·#야경인데 실제로는 부산 먹거리 축제를 많이 찜한 회원
+        user = self.user
+        past = date(self.today.year - 3, 1, 1)
+        for i in range(6):
+            festival = Festival.objects.create(content_id=f'p{i}', title=f'부산 먹거리 {i}', region='부산',
+                                               start_date=past, end_date=past)
+            festival.tags.set([self.food])
+            Bookmark.objects.create(user=user, festival=festival)
+        busan_food = Festival.objects.create(content_id='bf', title='부산 맛 축제', region='부산',
+                                             start_date=self.today, end_date=self.today + timedelta(days=2))
+        busan_food.tags.set([self.food])
+
+        self.client.force_authenticate(user)
+        res = self.client.get(self.URL)
+        scores = {item['title']: item['score'] for item in res.data['results']}
+        # 부산 찜 6개 → +4(상한), #먹거리 찜 6개 → +3(상한), 진행 중 +2
+        self.assertEqual(scores['부산 맛 축제'], 4 + 3 + 2)
+        # 저장한 선호(서울 +3, #야경 +2) + 진행 중 +2 = 7 보다 높다
+        self.assertEqual(scores['서울 빛 축제'], 3 + 2 + 2)
+        self.assertEqual(res.data['results'][0]['title'], '부산 맛 축제')
+        self.assertEqual(res.data['interests']['regions'], [{'name': '부산', 'count': 6}])
+
+    def test_tag_score_counts_best_tag_only(self):
+        # 선호 테마 3개가 모두 붙은 다른 지역 축제가 선호 지역 축제를 이기지 않는다
+        self.user.preferred_tags.set([self.night, self.food, self.flower])
+        many_tags = Festival.objects.create(content_id='mt', title='광주 종합 축제', region='광주',
+                                            start_date=self.today, end_date=self.today + timedelta(days=2))
+        many_tags.tags.set([self.night, self.food, self.flower])
+        self.client.force_authenticate(self.user)
+        res = self.client.get(self.URL)
+        scores = {item['title']: item for item in res.data['results']}
+        self.assertEqual(scores['광주 종합 축제']['score'], 2 + 2)  # 가장 잘 맞는 태그 1개 + 진행 중
+        self.assertEqual(scores['광주 종합 축제']['reasons'], ['#야경', '진행 중'])
+        self.assertEqual(res.data['results'][0]['title'], '서울 빛 축제')  # 서울 +3, #야경 +2, 진행 중 +2
+
+    def test_reviews_count_as_interest_and_are_excluded(self):
+        from community.models import Post
+
+        user = self.plain_user()
+        Post.objects.create(author=user, category=Post.REVIEW, festival=self.jeju_flower, title='후기', content='좋아요')
+        Post.objects.create(author=user, category=Post.FREE, title='자유', content='자유글은 관심에 안 들어감')
+        self.client.force_authenticate(user)
+        res = self.client.get(self.URL)
+        self.assertEqual(res.data['interests']['regions'], [{'name': '제주', 'count': 1}])
+        self.assertNotIn('제주 유채 축제', self.titles(res))
+        # #꽃·자연 관심으로 세종 '이맘때' 축제가 맞춤 결과에 들어감 (같은 축제 2024년분은 한 번만)
+        self.assertIn('2025 세종 겨울 축제', self.titles(res))
+
+    def test_bookmarked_festival_other_years_are_excluded(self):
+        user = self.plain_user()
+        Bookmark.objects.create(user=user, festival=self.sejong_older)  # 2024 세종 겨울 축제
+        self.client.force_authenticate(user)
+        titles = self.titles(self.client.get(self.URL))
+        self.assertNotIn('2024 세종 겨울 축제', titles)
+        self.assertNotIn('2025 세종 겨울 축제', titles)
 
     def test_limit(self):
         self.assertEqual(len(self.client.get(self.URL, {'limit': 2}).data['results']), 2)
@@ -396,9 +500,14 @@ class BookmarkAPITest(APITestCase):
         marks = {item['id']: item['is_bookmarked'] for item in res.data}
         self.assertTrue(marks[self.f1.id])
 
+        # 추천에서는 이미 찜한 축제를 뺀다 (비로그인 인기 추천에는 찜 표시 false 로 나옴)
         res = self.client.get('/api/recommendations/')
-        marks = {item['id']: item['is_bookmarked'] for item in res.data['results']}
-        self.assertTrue(marks[self.f1.id])
+        self.assertNotIn(self.f1.id, [item['id'] for item in res.data['results']])
+        self.client.force_authenticate(None)
+        self.client.credentials()
+        res = self.client.get('/api/recommendations/')
+        self.assertIs(res.data['results'][0]['is_bookmarked'], False)
+        self.assertEqual(res.data['results'][0]['id'], self.f1.id)  # 찜 2개로 인기 1위
 
     def test_my_bookmarks_list(self):
         self.assertEqual(self.client.get('/api/festivals/?bookmarked=me').status_code,

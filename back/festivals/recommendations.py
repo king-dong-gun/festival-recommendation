@@ -3,45 +3,96 @@
 
 1) 후보: 아직 끝나지 않은 축제 (진행 중 + 예정)
 2) 점수
-     선호 지역 일치                +3
-     선호 테마 겹침 (태그 하나당)  +2
-     진행 중 또는 7일 안에 시작    +2
-     30일 안에 시작                +1
-     60일 넘게 하는 상설 행사      -1   (상위를 독차지하지 않도록)
+     선호 지역 일치                         +3
+     선호 테마 겹침 (태그 하나당)           +2
+     찜·후기한 축제의 지역 (1개당 +1)       최대 +4
+     찜·후기한 축제의 테마 (태그별 1개당 +1) 태그 하나당 최대 +3
+     → 테마는 가장 잘 맞는 태그 1개만 더한다 (태그가 많이 붙은 다른 지역 축제가 선호 지역을 이기지 않도록)
+     진행 중 또는 7일 안에 시작             +2
+     30일 안에 시작                         +1
+     60일 넘게 하는 상설 행사               -1   (상위를 독차지하지 않도록)
+   저장한 선호는 처음 고른 취향, 찜·후기는 실제 관심이다. 같은 지역·테마를 여러 번 찜하면
+   저장한 선호보다 커질 수 있고, 상한이 있어서 한 지역으로만 채워지지는 않는다.
 3) 점수 높은 순 → 갈 수 있는 날(진행 중이면 오늘)이 빠른 순 → 기간이 짧은 순
-4) 결과가 부족하면 '매년 이맘때' 축제로 보충
+4) 이미 찜했거나 후기를 쓴 축제는 추천에서 뺀다 (같은 축제의 다른 해 개최분 포함)
+5) 결과가 부족하면 '매년 이맘때' 축제로 보충
      이미 끝났지만 이번 달·다음 달에 열렸던 축제 (축제는 대부분 매년 열림)
      → source = 'seasonal'
+6) 선호도 찜·후기도 없으면(비로그인 포함) 인기 추천: 찜 많은 순 → source = 'popular'
 
-맞춤 추천(선호 지역·테마)과 비슷한 축제(현재 축제의 지역·테마)가 같은 함수를 쓴다.
+맞춤 추천(선호 + 찜·후기)과 비슷한 축제(현재 축제의 지역·테마)가 같은 점수 함수를 쓴다.
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
+
+from django.db.models import Count
 
 from .models import Festival
 
 REGION_SCORE = 3
 TAG_SCORE = 2
+ACTIVITY_REGION_MAX = 4   # 찜·후기한 축제의 지역: 1개당 +1, 최대
+ACTIVITY_TAG_MAX = 3      # 찜·후기한 축제의 테마: 태그별 1개당 +1, 최대
+MAX_TAG_MATCHES = 1       # 테마 점수는 가장 잘 맞는 태그 몇 개까지만 더할지
 SOON_SCORE = 2        # 진행 중 또는 SOON_DAYS 안에 시작
 NEAR_SCORE = 1        # NEAR_DAYS 안에 시작
 LONG_PENALTY = -1     # LONG_DAYS 넘게 하는 상설 행사
 SOON_DAYS = 7
 NEAR_DAYS = 30
 LONG_DAYS = 60
+INTEREST_TOP = 3      # 응답의 interests 에 보여 줄 관심 지역·테마 수
 
 UPCOMING = 'upcoming'
 SEASONAL = 'seasonal'
+POPULAR = 'popular'
+
+ACTIVITY_REASON = '내 찜·후기와 비슷해요'
 
 
 @dataclass
 class Preference:
-    regions: list = field(default_factory=list)
-    tag_ids: set = field(default_factory=set)
+    regions: list = field(default_factory=list)          # 저장한 선호 지역
+    tag_ids: set = field(default_factory=set)             # 저장한 선호 테마
+    region_counts: Counter = field(default_factory=Counter)  # 찜·후기한 축제의 지역별 개수
+    tag_counts: Counter = field(default_factory=Counter)     # 찜·후기한 축제의 테마(id)별 개수
+    tag_names: dict = field(default_factory=dict)            # 테마 id → 이름 (interests 응답용)
+    seen_ids: set = field(default_factory=set)               # 이미 찜했거나 후기를 쓴 축제
+    seen_titles: set = field(default_factory=set)
 
     @property
     def is_empty(self):
-        return not self.regions and not self.tag_ids
+        return not (self.regions or self.tag_ids or self.region_counts or self.tag_counts)
+
+    def interests(self):
+        """찜·후기에서 뽑은 관심 지역·테마 (많은 순 상위 몇 개)."""
+        return {
+            'regions': [{'name': name, 'count': n} for name, n in self.region_counts.most_common(INTEREST_TOP)],
+            'tags': [{'name': self.tag_names[tag_id], 'count': n}
+                     for tag_id, n in self.tag_counts.most_common(INTEREST_TOP)],
+        }
+
+
+def build_preference(user):
+    """로그인 회원의 추천 기준: 저장한 선호 + 찜한 축제 + 후기를 쓴 축제."""
+    from community.models import Post  # community 가 festivals 를 참조하므로 여기서 가져온다
+
+    pref = Preference(
+        regions=list(user.preferred_regions or []),
+        tag_ids=set(user.preferred_tags.values_list('id', flat=True)),
+    )
+    bookmarked = set(user.bookmarks.values_list('festival_id', flat=True))
+    reviewed = set(Post.objects.filter(author=user, category=Post.REVIEW, festival__isnull=False)
+                   .values_list('festival_id', flat=True))
+    for festival in Festival.objects.filter(pk__in=bookmarked | reviewed).prefetch_related('tags'):
+        pref.seen_ids.add(festival.pk)
+        pref.seen_titles.add(_base_title(festival.title))
+        pref.region_counts[festival.region] += 1
+        for tag in festival.tags.all():
+            pref.tag_counts[tag.id] += 1
+            pref.tag_names[tag.id] = tag.name
+    return pref
 
 
 def _base_title(title):
@@ -52,14 +103,27 @@ def _base_title(title):
 
 
 def _preference_score(festival, pref):
-    score, reasons = 0, []
-    if festival.region in pref.regions:
-        score += REGION_SCORE
-        reasons.append(festival.region)
+    score, reasons, from_activity = 0, [], False
+    region = festival.region
+    region_score = REGION_SCORE if region in pref.regions else 0
+    activity = min(pref.region_counts[region], ACTIVITY_REGION_MAX)
+    if region_score or activity:
+        score += region_score + activity
+        reasons.append(region)
+        from_activity = from_activity or bool(activity)
+    matches = []
     for tag in festival.tags.all():  # prefetch_related('tags') 전제
-        if tag.id in pref.tag_ids:
-            score += TAG_SCORE
-            reasons.append(f'#{tag.name}')
+        tag_score = TAG_SCORE if tag.id in pref.tag_ids else 0
+        activity = min(pref.tag_counts[tag.id], ACTIVITY_TAG_MAX)
+        if tag_score or activity:
+            matches.append((tag_score + activity, bool(activity), tag.name))
+    matches.sort(key=lambda m: -m[0])  # 안정 정렬: 같은 점수는 태그 순서 유지
+    for tag_score, activity, name in matches[:MAX_TAG_MATCHES]:
+        score += tag_score
+        reasons.append(f'#{name}')
+        from_activity = from_activity or activity
+    if from_activity:
+        reasons.append(ACTIVITY_REASON)
     return score, reasons
 
 
@@ -86,6 +150,11 @@ def _annotate(festival, score, reasons, source):
     return festival
 
 
+def _date_order(festival, today):
+    # 동점이면: 갈 수 있는 날(진행 중이면 오늘)이 빠른 순 → 기간이 짧은 순 (상설 행사보다 이번 축제 먼저)
+    return max(festival.start_date, today), (festival.end_date - festival.start_date).days, festival.pk
+
+
 def _upcoming(pref, today, exclude_id, require_match):
     """진행 중·예정 축제를 점수순으로. require_match 면 선호와 하나라도 맞는 것만."""
     queryset = Festival.objects.filter(end_date__gte=today).prefetch_related('tags')
@@ -98,9 +167,7 @@ def _upcoming(pref, today, exclude_id, require_match):
             continue
         date_score, date_reason = _date_score(festival, today)
         ranked.append(_annotate(festival, pref_score + date_score, reasons + [date_reason], UPCOMING))
-    # 동점이면: 갈 수 있는 날(진행 중이면 오늘)이 빠른 순 → 기간이 짧은 순 (상설 행사보다 이번 축제 먼저)
-    ranked.sort(key=lambda f: (-f.score, max(f.start_date, today),
-                               (f.end_date - f.start_date).days, f.pk))
+    ranked.sort(key=lambda f: (-f.score, *_date_order(f, today)))
     return ranked
 
 
@@ -122,9 +189,22 @@ def _seasonal(pref, today, exclude_id, require_match):
     return ranked
 
 
-def _merge(groups, limit):
-    """그룹 순서대로 채우되, 같은 축제(연도·회차만 다른 것)는 한 번만."""
-    results, seen_ids, seen_titles = [], set(), set()
+def _popular(today):
+    """찜이 1개 이상인 진행·예정 축제를 찜 많은 순으로 (같으면 진행 중·임박한 순)."""
+    queryset = (Festival.objects.filter(end_date__gte=today)
+                .annotate(saves=Count('bookmarks')).filter(saves__gt=0))
+    ranked = []
+    for festival in queryset:
+        date_score, date_reason = _date_score(festival, today)
+        festival.date_score = date_score
+        ranked.append(_annotate(festival, festival.saves, [f'찜 {festival.saves}개', date_reason], POPULAR))
+    ranked.sort(key=lambda f: (-f.score, -f.date_score, *_date_order(f, today)))
+    return ranked
+
+
+def _merge(groups, limit, seen_ids=(), seen_titles=()):
+    """그룹 순서대로 채우되, 같은 축제(연도·회차만 다른 것)와 이미 본 축제는 한 번도 넣지 않는다."""
+    results, seen_ids, seen_titles = [], set(seen_ids), set(seen_titles)
     for group in groups:
         for festival in group:
             key = _base_title(festival.title)
@@ -141,18 +221,20 @@ def _merge(groups, limit):
 def recommend(pref, today, limit):
     """맞춤 추천.
 
-    선호가 있으면: 선호와 맞는 진행·예정 → 선호와 맞는 '이맘때' 축제 → 그 밖의 가까운 축제
-    선호가 없으면(비로그인 포함): 가까운 진행·예정 축제 → '이맘때' 축제
+    선호·찜·후기가 있으면: 맞는 진행·예정 축제 → 맞는 '이맘때' 축제 → 인기 축제 → 가까운 축제
+    없으면(비로그인 포함) 인기 추천: 인기 축제 → 가까운 축제 → '이맘때' 축제
     """
+    empty = Preference()
     if pref.is_empty:
-        groups = [_upcoming(pref, today, None, False), _seasonal(pref, today, None, False)]
+        groups = [_popular(today), _upcoming(empty, today, None, False), _seasonal(empty, today, None, False)]
     else:
         groups = [
             _upcoming(pref, today, None, True),
             _seasonal(pref, today, None, True),
-            _upcoming(Preference(), today, None, False),
+            _popular(today),
+            _upcoming(empty, today, None, False),
         ]
-    return _merge(groups, limit)
+    return _merge(groups, limit, pref.seen_ids, pref.seen_titles)
 
 
 def similar(festival, today, limit):
@@ -162,6 +244,4 @@ def similar(festival, today, limit):
         _upcoming(pref, today, festival.pk, True),
         _seasonal(pref, today, festival.pk, True),
     ]
-    own_title = _base_title(festival.title)
-    groups = [[f for f in group if _base_title(f.title) != own_title] for group in groups]
-    return _merge(groups, limit)
+    return _merge(groups, limit, seen_titles={_base_title(festival.title)})

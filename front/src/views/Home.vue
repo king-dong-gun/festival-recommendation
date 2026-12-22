@@ -21,12 +21,12 @@ const { result, loading, error, reload } = useData(
       { title: '지금 열리는 축제', status: 'ongoing', items: now.slice(0, 8) },
       { title: '다가오는 축제', status: 'upcoming', items: soon.results },
     ]
+    // 추천은 항상 맨 위: 맞춤 추천(로그인 + 선호·찜·후기) 또는 찜 많은 순 인기 추천
     const rec = {
-      title: picks.personalized ? '내 취향에 맞는 축제' : '이맘때 추천하는 축제',
+      title: picks.mode === 'personalized' ? '내 취향에 맞는 축제' : '지금 인기 있는 축제',
       items: picks.results,
     }
-    if (session.key) list.unshift(rec)
-    else list.push(rec)
+    list.unshift(rec)
     return list
   },
 )
