@@ -38,7 +38,9 @@ class FestivalAPITest(APITestCase):
         cls.upcoming = make('2', '부산 어묵 축제', '부산', today + timedelta(days=10),
                             today + timedelta(days=12), [cls.food])
         cls.ended = make('3', '강릉 커피 축제', '강원', today - timedelta(days=30),
-                         today - timedelta(days=28), [cls.food, cls.night])
+                         today - timedelta(days=28), [cls.food, cls.night],
+                         play_time='10:00~18:00', fee='무료', fee_type='free', event_place='안목해변',
+                         tel='033-000-0000')
         # 캘린더(월 겹침) 확인용: 9/28 ~ 10/3
         cls.cross_month = make('4', '가을 달빛 축제', '경기', date(2025, 9, 28), date(2025, 10, 3))
         cls.october = make('5', '시월 국화 축제', '경기', date(2025, 10, 10), date(2025, 10, 20))
@@ -53,7 +55,8 @@ class FestivalAPITest(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data['count'], 6)
         item = res.data['results'][0]
-        self.assertEqual(set(item), {'id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags', 'is_bookmarked'})
+        self.assertEqual(set(item), {'id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags',
+                                     'fee_type', 'is_bookmarked'})
 
     def test_page_size(self):
         res = self.client.get(LIST_URL, {'page_size': 2})
@@ -108,6 +111,21 @@ class FestivalAPITest(APITestCase):
         self.assertEqual(res.data['map_x'], 127.0)
         self.assertEqual(res.data['overview'], '강릉 커피 축제 소개')
         self.assertEqual(sorted(res.data['tags']), ['먹거리', '야경'])
+        # TourAPI 소개 정보 (collect_details)
+        self.assertEqual((res.data['play_time'], res.data['fee'], res.data['event_place'], res.data['tel']),
+                         ('10:00~18:00', '무료', '안목해변', '033-000-0000'))
+        self.assertEqual(res.data['program'], '')  # 받지 못한 항목은 빈 문자열
+        self.assertEqual(res.data['fee_type'], 'free')
+
+    def test_filter_fee(self):
+        Festival.objects.filter(pk=self.upcoming.pk).update(fee='무료(일부 체험 유료)', fee_type='partial')
+        res = self.client.get(LIST_URL, {'fee': 'free', 'status': ''})
+        self.assertEqual(self.titles(res), {'강릉 커피 축제'})
+        self.assertEqual(res.data['results'][0]['fee_type'], 'free')  # 카드 태그용
+        res = self.client.get(LIST_URL + '?fee=free&fee=partial')
+        self.assertEqual(self.titles(res), {'강릉 커피 축제', '부산 어묵 축제'})
+        res = self.client.get(LIST_URL, {'fee': 'cheap'})
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_detail_not_found(self):
         res = self.client.get(detail_url(99999))
@@ -179,6 +197,38 @@ class FestivalAPITest(APITestCase):
 
 
 class CleaningRuleTest(SimpleTestCase):
+    def test_intro_fields(self):
+        from .management.commands.collect_details import intro_fields
+        raw = {'playtime': '10:00~18:00<br>입장 마감 17:30', 'usetimefestival': '무료 &amp; 일부 유료',
+               'eventplace': '<b>광장</b>', 'program': '', 'sponsor1tel': '02-123-4567'}
+        self.assertEqual(intro_fields(raw), {
+            'play_time': '10:00~18:00\n입장 마감 17:30', 'fee': '무료 & 일부 유료',
+            'event_place': '광장', 'program': '', 'tel': '02-123-4567', 'fee_type': 'partial'})
+        # 줄바꿈 없이 붙어 온 목록은 항목마다 나눈다
+        self.assertEqual(intro_fields({'usetimefestival': '- 성인 12,000원- 어린이 9,000원※ 할인'})['fee'],
+                         '- 성인 12,000원\n- 어린이 9,000원\n※ 할인')
+        self.assertEqual(intro_fields(None)['fee'], '')  # 아직 받지 않은 축제
+        self.assertEqual(intro_fields(None)['fee_type'], 'unknown')
+
+    def test_fee_type(self):
+        from .management.commands.collect_details import fee_type_of
+        cases = {
+            '무료': 'free',
+            '입장료 무료': 'free',
+            '무료 입장': 'free',
+            '무료(일부 프로그램 유료)': 'partial',
+            '입장료 무료체험프로그램(낚시 체험 13,000원)': 'partial',
+            '유료': 'paid',
+            '10,000원': 'paid',
+            '- 일반 65,000원\n- 장애인 50% 할인\n※ 무료 : 24개월 미만': 'paid',  # 무료로 시작하지 않으면 유료
+            '공연별로 상이함': 'unknown',
+            '※ 자세한 이용요금은 공식 홈페이지 참조': 'unknown',
+            '': 'unknown',
+        }
+        for fee, expected in cases.items():
+            with self.subTest(fee=fee):
+                self.assertEqual(fee_type_of(fee), expected)
+
     def test_region_from_address(self):
         from .cleaning import region_from_address
         cases = {
