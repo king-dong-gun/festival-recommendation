@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from . import recommendations
-from .models import REGIONS, Bookmark, Festival, Tag
+from .models import FEE_TYPES, REGIONS, Bookmark, Festival, Tag
 from .serializers import (
     FestivalDetailSerializer, FestivalListSerializer, FestivalMapSerializer, RecommendedFestivalSerializer,
     TagSerializer, bookmark_context,
@@ -56,7 +56,7 @@ def parse_limit(request, default):
 
 
 def filter_festivals(queryset, params, use_region=True):
-    """목록·지도·지역 통계가 같이 쓰는 필터 (keyword, region, tag, month, status)."""
+    """목록·지도·지역 통계가 같이 쓰는 필터 (keyword, region, tag, month, status, fee)."""
     keyword = params.get('keyword', '').strip()
     if keyword:
         queryset = queryset.filter(Q(title__icontains=keyword) | Q(address__icontains=keyword))
@@ -74,6 +74,13 @@ def filter_festivals(queryset, params, use_region=True):
         first, last = parse_month(month)
         # 기간이 그 달과 하루라도 겹치면 포함 (시작 ≤ 말일 그리고 종료 ≥ 1일)
         queryset = queryset.filter(start_date__lte=last, end_date__gte=first)
+
+    fees = [f for f in params.getlist('fee') if f]
+    if fees:
+        unknown = set(fees) - {key for key, _ in FEE_TYPES}
+        if unknown:
+            raise ValidationError({'fee': f"{', '.join(key for key, _ in FEE_TYPES)} 중에서 입력해 주세요."})
+        queryset = queryset.filter(fee_type__in=fees)
 
     status = params.get('status')
     if status:
@@ -98,6 +105,7 @@ class FestivalViewSet(ReadOnlyModelViewSet):
         ?tag=      테마 (여러 개: tag=야경&tag=먹거리 → 하나라도 해당)
         ?month=    YYYY-MM, 해당 월에 하루라도 진행되는 축제 (캘린더)
         ?status=   ongoing(진행 중) / upcoming(예정) / ended(종료)
+        ?fee=      free(무료) / partial(일부 유료) / paid(유료) / unknown (여러 개: fee=free&fee=partial)
         ?bookmarked=me  내가 찜한 축제 (로그인 필요, 최근 찜한 순)
         ?page=, ?page_size=
     GET  /api/festivals/<id>/  축제 상세
@@ -167,10 +175,11 @@ class FestivalViewSet(ReadOnlyModelViewSet):
             raise ValidationError({'bookmarked': 'me 만 사용할 수 있습니다.'})
         if not self.request.user.is_authenticated:
             raise NotAuthenticated('로그인이 필요합니다.')
-        bookmarked_at = Bookmark.objects.filter(
-            user=self.request.user, festival=OuterRef('pk')).values('created_at')[:1]
-        return (queryset.annotate(bookmarked_at=Subquery(bookmarked_at))
-                .filter(bookmarked_at__isnull=False).order_by('-bookmarked_at', '-id'))
+        mine = Bookmark.objects.filter(user=self.request.user, festival=OuterRef('pk'))
+        # 찜한 시각이 같으면(연속으로 누른 경우) 나중에 찜한 것(찜 id 큰 것)이 먼저
+        return (queryset.annotate(bookmarked_at=Subquery(mine.values('created_at')[:1]),
+                                  bookmark_id=Subquery(mine.values('id')[:1]))
+                .filter(bookmarked_at__isnull=False).order_by('-bookmarked_at', '-bookmark_id'))
 
 
 class TagListView(ListAPIView):

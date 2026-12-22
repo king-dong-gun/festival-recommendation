@@ -29,14 +29,15 @@ class FestivalListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Festival
-        fields = ('id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags', 'is_bookmarked')
+        fields = ('id', 'title', 'region', 'start_date', 'end_date', 'image_url', 'tags', 'fee_type',
+                  'is_bookmarked')
 
     def get_is_bookmarked(self, festival):
         return is_bookmarked(self, festival)
 
 
 class FestivalDetailSerializer(serializers.ModelSerializer):
-    """상세 화면용 (소개·주소·지도 좌표 포함)."""
+    """상세 화면용 (소개·주소·지도 좌표·운영 시간·요금·장소·프로그램·문의 전화 포함)."""
 
     tags = serializers.SlugRelatedField(many=True, read_only=True, slug_field='name')
     is_bookmarked = serializers.SerializerMethodField()
@@ -46,7 +47,8 @@ class FestivalDetailSerializer(serializers.ModelSerializer):
         model = Festival
         fields = (
             'id', 'content_id', 'title', 'region', 'address', 'start_date', 'end_date',
-            'image_url', 'map_x', 'map_y', 'overview', 'tags', 'is_bookmarked', 'bookmark_count',
+            'image_url', 'map_x', 'map_y', 'overview', 'play_time', 'fee', 'fee_type', 'event_place', 'program', 'tel',
+            'tags', 'is_bookmarked', 'bookmark_count',
         )
 
     def get_is_bookmarked(self, festival):

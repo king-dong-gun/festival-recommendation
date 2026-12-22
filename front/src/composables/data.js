@@ -46,6 +46,9 @@ export const dates = (f) =>
     .filter(Boolean)
     .join(' ~ ')
     .replaceAll('-', '.')
+// 요금 분류 태그 (unknown·값 없음은 태그를 달지 않음)
+export const FEE_LABELS = { free: '무료', partial: '일부 유료', paid: '유료' }
+export const feeLabel = (f) => FEE_LABELS[f?.fee_type] || ''
 export const state = (f) => (f.end_date < today() ? '종료' : f.start_date > today() ? '예정' : '진행 중')
 export const shortDate = (date) => date?.slice(0, 10).replaceAll('-', '.')
 export const asArray = (v) => (Array.isArray(v) ? v : v ? [v] : [])
