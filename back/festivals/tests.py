@@ -351,7 +351,20 @@ class RecommendationAPITest(APITestCase):
         self.assertEqual(first['score'], 1 + 2)
         self.assertEqual(first['reasons'], ['#야경', '내 찜·후기와 비슷해요', '진행 중'])
 
-    def test_activity_score_is_capped_and_beats_saved_preference(self):
+    def test_activity_reason_only_when_not_in_saved_preference(self):
+        # 선호(서울·#야경)와 같은 축제를 찜해도 점수만 오르고 '내 찜·후기와 비슷해요'는 붙지 않는다
+        past = date(self.today.year - 3, 1, 1)
+        old = Festival.objects.create(content_id='old', title='서울 지난 야경', region='서울',
+                                      start_date=past, end_date=past)
+        old.tags.set([self.night])
+        Bookmark.objects.create(user=self.user, festival=old)
+        self.client.force_authenticate(self.user)
+        res = self.client.get(self.URL)
+        item = next(r for r in res.data['results'] if r['title'] == '서울 빛 축제')
+        self.assertEqual(item['score'], (3 + 1) + (2 + 1) + 2)  # 지역 선호+찜, #야경 선호+찜, 진행 중
+        self.assertNotIn('내 찜·후기와 비슷해요', item['reasons'])
+
+    def test_activity_score_is_capped_below_saved_preference(self):
         # 선호는 서울·#야경인데 실제로는 부산 먹거리 축제를 많이 찜한 회원
         user = self.user
         past = date(self.today.year - 3, 1, 1)
@@ -367,11 +380,11 @@ class RecommendationAPITest(APITestCase):
         self.client.force_authenticate(user)
         res = self.client.get(self.URL)
         scores = {item['title']: item['score'] for item in res.data['results']}
-        # 부산 찜 6개 → +4(상한), #먹거리 찜 6개 → +3(상한), 진행 중 +2
-        self.assertEqual(scores['부산 맛 축제'], 4 + 3 + 2)
-        # 저장한 선호(서울 +3, #야경 +2) + 진행 중 +2 = 7 보다 높다
+        # 부산 찜 6개 → +2(상한), #먹거리 찜 6개 → +2(상한), 진행 중 +2
+        self.assertEqual(scores['부산 맛 축제'], 2 + 2 + 2)
+        # 저장한 선호(서울 +3, #야경 +2) + 진행 중 +2 = 7 이 찜보다 앞선다 (찜은 보조 점수)
         self.assertEqual(scores['서울 빛 축제'], 3 + 2 + 2)
-        self.assertEqual(res.data['results'][0]['title'], '부산 맛 축제')
+        self.assertEqual(res.data['results'][0]['title'], '서울 빛 축제')
         self.assertEqual(res.data['interests']['regions'], [{'name': '부산', 'count': 6}])
 
     def test_tag_score_counts_best_tag_only(self):
