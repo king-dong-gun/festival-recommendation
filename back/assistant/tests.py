@@ -1,0 +1,293 @@
+from datetime import timedelta
+from unittest import mock
+
+import requests
+from django.core.cache import cache
+from django.test import SimpleTestCase, override_settings
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APITestCase
+
+from accounts.models import User
+from festivals.models import Bookmark, Festival, Tag
+
+from . import llm, search
+
+URL = '/api/assistant/'
+
+
+def condition(**values):
+    """LLM 응답 흉내: 기본은 조건 없는 검색"""
+    return {'intent': 'search', 'reset': True, 'regions': [], 'start': None, 'end': None, 'date_label': None,
+            'tags': [], 'keyword': None, 'free': False, 'sort': 'default', 'basis': None,
+            'transit': False, 'plan': False, **values}
+
+
+class AssistantAPITest(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.night = Tag.objects.create(name='야경')
+        cls.food = Tag.objects.create(name='먹거리')
+        today = timezone.localdate()
+        cls.today = today
+
+        def make(cid, title, region, start, end, tags=(), **extra):
+            festival = Festival.objects.create(content_id=cid, title=title, region=region,
+                                               start_date=start, end_date=end, **extra)
+            festival.tags.set(tags)
+            return festival
+
+        cls.busan_night = make('1', '부산 빛축제', '부산', today - timedelta(days=3), today + timedelta(days=10),
+                               [cls.night], fee_type='free', address='부산광역시 해운대구 우동', play_time='17:00~23:00')
+        cls.busan_food = make('2', '부산 먹거리 장터', '부산', today + timedelta(days=5), today + timedelta(days=7),
+                              [cls.food], fee_type='partial')
+        cls.seoul_night = make('3', '서울 빛초롱', '서울', today + timedelta(days=2), today + timedelta(days=20),
+                               [cls.night], fee_type='unknown')
+        cls.ended = make('4', '부산 지난 빛축제', '부산', today - timedelta(days=20), today - timedelta(days=1),
+                         [cls.night], fee_type='free')
+        cls.user = User.objects.create_user(username='fan', password='pw123456!', email='fan@example.com',
+                                            nickname='팬')
+        cls.token = Token.objects.create(user=cls.user)
+
+    def setUp(self):
+        cache.clear()  # 요청 횟수 제한 초기화
+
+    def ask(self, raw, message='축제 알려줘', filters=None, login=False, location=None):
+        if login:
+            self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        body = {'message': message, 'filters': filters, 'location': location}
+        with mock.patch('assistant.llm.extract', return_value=raw) as extract:
+            response = self.client.post(URL, body, format='json')
+        return response, extract
+
+    def titles(self, response):
+        return [f['title'] for f in response.data['festivals']]
+
+    def test_search(self):
+        response, extract = self.ask(condition(regions=['부산'], tags=['야경'], free=True, transit=True))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.titles(response), ['부산 빛축제'])  # 끝난 축제는 빠짐
+        card = response.data['festivals'][0]
+        for key in ('id', 'image_url', 'fee_type', 'address', 'play_time', 'map_x', 'map_y', 'reasons',
+                    'is_bookmarked'):
+            self.assertIn(key, card)
+        self.assertEqual(card['reasons'], [])  # 진행 중은 상태 배지로 보여 준다
+        self.assertEqual(response.data['chips'], ['부산', '무료', '#야경'])
+        self.assertIn('부산, 무료, #야경 조건으로 축제 1개', response.data['reply'])
+        self.assertIn(search.NOTE_TRANSIT, response.data['notes'])
+        self.assertEqual(response.data['filters']['regions'], ['부산'])
+        # LLM 에는 문장·직전 조건·지역·테마 이름만 보낸다 (축제·회원 정보 없음)
+        message, previous, regions, tags, today = extract.call_args.args
+        self.assertEqual(message, '축제 알려줘')
+        self.assertEqual(previous['regions'], [])
+        self.assertEqual(set(tags), {'야경', '먹거리'})
+
+    def test_previous_filters_go_to_llm(self):
+        previous = {'regions': ['부산', '없는곳'], 'tags': ['야경'], 'sort': 'weird'}
+        _, extract = self.ask(condition(), filters=previous)
+        sent = extract.call_args.args[1]
+        self.assertEqual(sent['regions'], ['부산'])  # 직전 조건도 허용된 값만
+        self.assertEqual(sent['sort'], 'default')
+
+    def test_invalid_values_from_llm_are_dropped(self):
+        response, _ = self.ask(condition(regions=['부산', '화성'], tags=['야경', '없는테마'], start='12월',
+                                         sort='random', basis='hack'))
+        filters = response.data['filters']
+        self.assertEqual(filters['regions'], ['부산'])
+        self.assertEqual(filters['tags'], ['야경'])
+        self.assertIsNone(filters['start'])
+        self.assertEqual(filters['sort'], 'default')
+        self.assertIsNone(filters['basis'])
+
+    def test_free_includes_partial_with_note(self):
+        response, _ = self.ask(condition(regions=['부산'], free=True))
+        self.assertEqual(self.titles(response), ['부산 빛축제', '부산 먹거리 장터'])
+        self.assertIn(search.NOTE_PARTIAL, response.data['notes'])
+
+    def test_unknown_fee_note(self):
+        response, _ = self.ask(condition(regions=['서울']))
+        self.assertIn(search.NOTE_UNKNOWN, response.data['notes'])
+
+    def test_date_range(self):
+        day = self.today + timedelta(days=6)
+        response, _ = self.ask(condition(start=day.isoformat(), end=day.isoformat(), date_label='이번 주말'))
+        self.assertEqual(self.titles(response), ['부산 빛축제', '서울 빛초롱', '부산 먹거리 장터'])
+        self.assertIn('이번 주말', response.data['chips'])
+
+    def test_relax_conditions(self):
+        response, _ = self.ask(condition(regions=['서울'], tags=['먹거리']))
+        self.assertEqual(self.titles(response), ['서울 빛초롱'])
+        self.assertIn('#먹거리 조건을 빼고', response.data['reply'])
+        self.assertEqual(response.data['filters']['tags'], ['먹거리'])  # 요청한 조건은 그대로 돌려준다
+
+    def test_last_year(self):
+        start = self.ended.start_date.replace(year=self.ended.start_date.year + 1)
+        response, _ = self.ask(condition(start=start.isoformat(), end=start.isoformat(), regions=['부산'],
+                                         tags=['야경']))
+        self.assertEqual(self.titles(response), ['부산 지난 빛축제'])
+        self.assertIn(search.NOTE_LAST_YEAR, response.data['notes'])
+
+    def test_not_found(self):
+        # 지역·키워드를 빼도 그 날짜(와 작년 같은 날짜)에 축제가 없으면 빈 결과
+        response, _ = self.ask(condition(regions=['제주'], keyword='없는축제', start='2001-01-01', end='2001-01-02'))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['festivals'], [])
+        self.assertIn('찾지 못했어요', response.data['reply'])
+
+    def test_sort_soon(self):
+        response, _ = self.ask(condition(sort='soon', regions=['부산', '서울']))
+        # 곧 시작하는 순 (서울 2일 후 → 부산 먹거리 5일 후), 이미 시작한 축제는 뒤
+        self.assertEqual(self.titles(response), ['서울 빛초롱', '부산 먹거리 장터', '부산 빛축제'])
+        self.assertIn('부산, 서울 축제를 시작일 순으로 3개 찾았어요', response.data['reply'])
+
+    def test_sort_popular(self):
+        Bookmark.objects.create(user=self.user, festival=self.seoul_night)
+        response, _ = self.ask(condition(sort='popular'))
+        self.assertEqual(self.titles(response)[0], '서울 빛초롱')
+        self.assertEqual(response.data['festivals'][0]['reasons'][0], '찜 1개')
+        self.assertIn('찜 많은 순으로 축제', response.data['reply'])
+
+    def test_distance_needs_location(self):
+        response, _ = self.ask(condition(sort='distance'))
+        self.assertTrue(response.data['need_location'])
+        self.assertEqual(response.data['reply'], search.NEED_LOCATION)
+        self.assertEqual(response.data['filters']['sort'], 'distance')
+
+    def test_distance(self):
+        # 부산역 근처에서 물으면 부산 축제가 먼저, 좌표 없는 축제는 빠진다
+        Festival.objects.filter(pk=self.busan_food.pk).update(map_y=35.115, map_x=129.041)
+        Festival.objects.filter(pk=self.seoul_night.pk).update(map_y=37.570, map_x=126.977)
+        response, extract = self.ask(condition(sort='distance'), location={'lat': 35.1152, 'lng': 129.0422})
+        self.assertEqual(self.titles(response), ['부산 먹거리 장터', '서울 빛초롱'])
+        self.assertEqual(response.data['festivals'][0]['reasons'][0], '0.1km')
+        self.assertTrue(response.data['festivals'][1]['reasons'][0].endswith('km'))
+        self.assertIn('가까운 순으로 축제 2개', response.data['reply'])
+        self.assertIn(search.NOTE_DISTANCE, response.data['notes'])
+        self.assertNotIn('need_location', response.data)
+        # 위치는 LLM 에 보내지 않는다
+        self.assertNotIn('35.1152', str(extract.call_args))
+        self.assertNotIn('location', response.data['filters'])
+
+    def test_reuse_skips_llm_and_throttle(self):
+        Festival.objects.filter(pk=self.busan_food.pk).update(map_y=35.115, map_x=129.041)
+        body = {'message': '가까운 축제', 'filters': {'sort': 'distance', 'regions': ['부산']},
+                'location': {'lat': 35.1152, 'lng': 129.0422}, 'reuse': True}
+        with mock.patch('assistant.llm.extract') as extract:
+            for _ in range(7):  # 비로그인 분당 5번 제한에 걸리지 않는다
+                response = self.client.post(URL, body, format='json')
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+        extract.assert_not_called()
+        self.assertEqual(self.titles(response), ['부산 먹거리 장터'])
+
+    def test_bad_location(self):
+        response = self.client.post(URL, {'message': '축제', 'location': {'lat': 200, 'lng': 0}}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_greeting_and_unsupported(self):
+        response, _ = self.ask(condition(intent='greeting'), filters={'regions': ['부산']})
+        self.assertEqual(response.data['reply'], search.GREETING)
+        self.assertEqual(response.data['filters']['regions'], ['부산'])  # 직전 조건 유지
+        response, _ = self.ask(condition(intent='unsupported'))
+        self.assertEqual(response.data['reply'], search.UNSUPPORTED)
+        self.assertEqual(response.data['festivals'], [])
+
+    def test_plan_note(self):
+        response, _ = self.ask(condition(plan=True))
+        self.assertIn(search.NOTE_PLAN, response.data['notes'])
+
+    def test_basis_needs_login(self):
+        response, _ = self.ask(condition(basis='bookmarks'))
+        self.assertEqual(response.data['festivals'], [])
+        self.assertIn('로그인하면', response.data['reply'])
+
+    def test_basis_bookmarks(self):
+        Bookmark.objects.create(user=self.user, festival=self.busan_night)
+        response, _ = self.ask(condition(basis='bookmarks'), login=True)
+        titles = self.titles(response)
+        self.assertNotIn('부산 빛축제', titles)  # 이미 찜한 축제는 뺀다
+        self.assertEqual(set(titles), {'부산 먹거리 장터', '서울 빛초롱'})  # 같은 지역 또는 같은 테마
+        self.assertNotIn('부산 지난 빛축제', titles)
+        self.assertIn('찜한 축제와 비슷한', response.data['reply'])
+        self.assertNotIn('내 찜·후기와 비슷해요', response.data['festivals'][0]['reasons'])
+
+    def test_basis_empty_falls_back_to_popular(self):
+        response, _ = self.ask(condition(basis='bookmarks'), login=True)
+        self.assertTrue(response.data['festivals'])
+        self.assertIn('찜 많은 축제를 보여 드려요', response.data['notes'][0])
+
+    def test_validation(self):
+        for body in ({}, {'message': '  '}, {'message': '가' * 201}, {'message': '축제', 'filters': [1]}):
+            response = self.client.post(URL, body, format='json')
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, body)
+
+    def test_llm_error(self):
+        with mock.patch('assistant.llm.extract', side_effect=llm.LLMError('timeout')), \
+                self.assertLogs('assistant.views', 'WARNING'):
+            response = self.client.post(URL, {'message': '축제'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    def test_throttle_anon(self):
+        for _ in range(5):
+            response, _ = self.ask(condition())
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+        response, _ = self.ask(condition())
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_get_not_allowed(self):
+        self.assertEqual(self.client.get(URL).status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+
+@override_settings(GMS_KEY='test-key', GMS_URL='https://gms.test/chat', GMS_MODEL='test-model')
+class ExtractTest(SimpleTestCase):
+    def call(self, response=None, error=None):
+        with mock.patch('assistant.llm.requests.post', return_value=response, side_effect=error) as post:
+            result = llm.extract('부산 축제', {'regions': []}, ['부산', '서울'], ['야경'],
+                                 timezone.localdate())
+        return result, post
+
+    def fake(self, content):
+        response = mock.Mock()
+        response.json.return_value = {'choices': [{'message': {'content': content}}]}
+        return response
+
+    def test_request(self):
+        result, post = self.call(self.fake('{"intent": "search", "regions": ["부산"]}'))
+        self.assertEqual(result['regions'], ['부산'])
+        body = post.call_args.kwargs['json']
+        self.assertEqual(body['model'], 'test-model')
+        self.assertEqual(body['messages'][1], {'role': 'user', 'content': '부산 축제'})
+        self.assertIn('부산, 서울', body['messages'][0]['content'])
+        self.assertEqual(post.call_args.kwargs['headers']['Authorization'], 'Bearer test-key')
+
+    def test_bad_json(self):
+        with self.assertRaises(llm.LLMError):
+            self.call(self.fake('축제를 찾아 드릴게요'))
+        with self.assertRaises(llm.LLMError):
+            self.call(self.fake('[1, 2]'))
+
+    def test_network_error(self):
+        with self.assertRaises(llm.LLMError):
+            self.call(error=requests.Timeout())
+
+    @override_settings(GMS_KEY='')
+    def test_no_key(self):
+        with self.assertRaises(llm.LLMError):
+            self.call(self.fake('{}'))
+
+
+class CleanTest(SimpleTestCase):
+    def test_dates(self):
+        cond = search.clean({'start': '2026-12-31', 'end': '2026-12-01'}, set())
+        self.assertEqual((cond.start.day, cond.end.day), (1, 31))  # 순서가 바뀌면 바로잡는다
+        self.assertEqual(search.date_text(cond.start, cond.end), '2026년 12월')
+        cond = search.clean({'start': '2026-01-01', 'end': '2028-01-01'}, set())
+        self.assertIsNone(cond.start)  # 1년 넘는 기간은 버린다
+        cond = search.clean({'end': '2026-12-26'}, set())
+        self.assertEqual(cond.start, cond.end)
+
+    def test_text_limits(self):
+        cond = search.clean({'keyword': '  강릉   커피 ' + '가' * 50, 'tags': ['a', 'b', 'c']}, {'a', 'b', 'c'})
+        self.assertEqual(len(cond.keyword), search.MAX_KEYWORD)
+        self.assertEqual(cond.tags, ['a', 'b'])
+        self.assertEqual(search.keyword_words('강릉 커피 축제'), ['강릉', '커피'])

@@ -9,6 +9,10 @@ const lines = {
   right: '<path d="m9 5 7 7-7 7"/>',
   left: '<path d="m15 5-7 7 7 7"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  refresh: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  upload: '<path d="M12 15V3m-5 5 5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   ticket: '<path d="M3 7h18v3.5a1.5 1.5 0 0 0 0 3V17H3v-3.5a1.5 1.5 0 0 0 0-3Z"/><path d="M14 7v10" stroke-dasharray="2 2"/>',
   flag: '<path d="M5 21V4m0 0h12l-2.5 4L17 12H5"/>',
@@ -27,6 +31,8 @@ const art = {
     '</g><g fill="#ffad24">' +
     petals(4, '<circle cx="14" cy="2.8" r="2.4"/>') +
     '<circle cx="24" cy="24" r="4"/></g>',
+  kakao:
+    '<path fill="#3a1d1d" d="M24 8C14 8 6 14.2 6 22c0 5 3.4 9.4 8.4 12l-1.8 6.8 7.6-5c1.2.2 2.4.2 3.8.2 10 0 18-6.2 18-14S34 8 24 8Z"/>',
   spark:
     '<g fill="none" stroke="#ff5628" stroke-width="5" stroke-linecap="round"><path d="m8 27 3-16m7 19L32 13m-8 25 15-4"/></g>',
   전체: '<g fill="#ff6440"><rect x="5" y="5" width="17" height="17" rx="5"/><rect x="26" y="26" width="17" height="17" rx="5"/></g><rect x="5" y="26" width="17" height="17" rx="5" fill="#ffac38"/><circle cx="34.5" cy="13.5" r="9" fill="#ffac38"/>',

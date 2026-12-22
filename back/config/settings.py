@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'accounts',
     'festivals',
     'community',
+    'assistant',
 ]
 
 MIDDLEWARE = [
@@ -142,6 +143,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # 한국관광공사 TourAPI (공공데이터포털 일반 인증키)
 TOUR_API_KEY = os.getenv('TOUR_API_KEY', '')
 
+# 축제 도우미 LLM (SSAFY GMS, OpenAI 호환)
+GMS_KEY = os.getenv('GMS_KEY', '')
+GMS_URL = os.getenv('GMS_URL', 'https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions')
+GMS_MODEL = os.getenv('GMS_MODEL', 'gpt-5.6-sol')
+GMS_TIMEOUT = 20  # 초
+
 
 # ===== 회원 / 인증 =====
 AUTH_USER_MODEL = 'accounts.User'
@@ -157,6 +164,9 @@ REST_FRAMEWORK = {
     # 아이디·비밀번호 찾기는 같은 IP 에서 분당 10번까지
     'DEFAULT_THROTTLE_RATES': {
         'account_find': '10/min',
+        # 축제 도우미(LLM): 비로그인은 IP 당 분당 5번, 회원은 분당 15번
+        'assistant_anon': '5/min',
+        'assistant_user': '15/min',
     },
 }
 

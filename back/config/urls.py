@@ -8,6 +8,7 @@ urlpatterns = [
     path('api/accounts/', include('accounts.urls')),
     path('api/', include('festivals.urls')),
     path('api/', include('community.urls')),
+    path('api/assistant/', include('assistant.urls')),
 ]
 
 if settings.DEBUG:

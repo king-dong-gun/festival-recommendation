@@ -1,0 +1,227 @@
+<script setup>
+// 축제 도우미 (LLM 챗봇). 오른쪽 아래 버튼으로 여닫고, 페이지는 뒤에 그대로 둔다.
+// POST /api/assistant/ { message, filters, location } → { reply, chips, festivals, notes, suggestions, filters }
+// '가까운 순'을 물으면 서버가 need_location 으로 답하고, 그때만 브라우저 위치를 받아 다시 묻는다.
+// 위치는 이 화면에서만 들고 있고 서버는 거리 계산에만 쓴다 (LLM 에 보내지 않음).
+import { ref, nextTick, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { post } from '../api'
+import { useSession } from '../stores/session'
+import { dates, state, feeLabel } from '../composables/data'
+import ShareButton from './ShareButton.vue'
+
+const MAX = 200
+const NO_LOCATION = '위치를 확인하지 못해 가까운 순으로 찾을 수 없어요. 브라우저에서 위치 권한을 허용하거나 지역을 말해 주세요.'
+const EXAMPLES = [
+  { text: '이번 주말에 갈 만한 무료 축제' },
+  { text: '부산 야경 축제 추천해줘' },
+  { text: '아이랑 갈 만한 체험 축제' },
+  { text: '내가 찜한 축제와 비슷한 축제', login: true },
+]
+const session = useSession(),
+  route = useRoute()
+const open = ref(false),
+  input = ref(''),
+  loading = ref(false),
+  messages = ref([]),
+  filters = ref(null),
+  location = ref(null),
+  body = ref(),
+  field = ref()
+
+const district = (f) => f.address?.split(' ')[1] || ''
+const km = (f) => f.reasons?.find((r) => r.endsWith('km'))  // 가까운 순일 때 접힌 줄에도 거리 표시
+const mapLink = (f) =>
+  'https://map.kakao.com/link/' +
+  (f.map_y != null && f.map_x != null
+    ? 'to/' + encodeURIComponent(f.title) + ',' + f.map_y + ',' + f.map_x
+    : 'search/' + encodeURIComponent(f.address || f.title))
+
+async function scrollEnd() {
+  await nextTick()
+  body.value?.scrollTo({ top: body.value.scrollHeight, behavior: 'smooth' })
+}
+function toggle() {
+  open.value = !open.value
+  if (open.value) nextTick(() => field.value?.focus())
+}
+function reset() {
+  messages.value = []
+  filters.value = null
+  input.value = ''
+  field.value?.focus()
+}
+function myLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null)
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(null),
+      { timeout: 10000, maximumAge: 10 * 60 * 1000 },
+    )
+  })
+}
+function failText(e) {
+  const status = e.response?.status
+  if (status === 429) return '질문이 너무 많아요. 잠시 후 다시 물어봐 주세요.'
+  if (status === 400) return Object.values(e.response.data).flat().join(' ')
+  if (status === 503) return '도우미가 잠시 쉬고 있어요. 조금 뒤에 다시 물어봐 주세요.'
+  return e.response ? '답을 만들지 못했어요. 다시 물어봐 주세요.' : '서버에 연결할 수 없어요.'
+}
+async function ask(text = input.value) {
+  const message = text.trim().slice(0, MAX)
+  if (!message || loading.value) return
+  input.value = ''
+  messages.value.push({ role: 'user', text: message })
+  loading.value = true
+  scrollEnd()
+  try {
+    let data = await post('assistant/', { message, filters: filters.value, location: location.value })
+    if (data.need_location) {
+      location.value = await myLocation()
+      // 위치를 붙여 같은 조건으로 다시 묻는다 (reuse: 서버가 LLM 을 다시 부르지 않음)
+      data = location.value
+        ? await post('assistant/', { message, filters: data.filters, location: location.value, reuse: true })
+        : { ...data, reply: NO_LOCATION }
+    }
+    filters.value = data.filters || null
+    messages.value.push({ role: 'bot', ...data })
+  } catch (e) {
+    messages.value.push({ role: 'bot', error: true, reply: failText(e) })
+  } finally {
+    loading.value = false
+    scrollEnd()
+  }
+}
+// 가장 최근 답의 이어서 물어볼 칩만 입력창 위에 보여 준다
+const lastSuggestions = () => {
+  const last = messages.value[messages.value.length - 1]
+  return !loading.value && last?.role === 'bot' ? last.suggestions || [] : []
+}
+// 모바일에서는 화면 전체를 덮으므로 다른 페이지로 가면 닫는다
+watch(
+  () => route.fullPath,
+  () => {
+    if (open.value && matchMedia('(max-width: 740px)').matches) open.value = false
+  },
+)
+</script>
+<template>
+  <section
+    v-if="open"
+    id="assistant"
+    class="assistant"
+    role="dialog"
+    aria-label="축제 도우미"
+    @keydown.esc="open = false"
+  >
+    <div class="as-head">
+      <span class="as-avatar"><Icon name="logo" /></span>
+      <span class="as-title"
+        ><strong>축제 도우미</strong><small>말로 물어보면 축제를 찾아드려요</small></span
+      >
+      <button v-if="messages.length" type="button" class="as-icon" aria-label="새 대화" @click="reset">
+        <Icon name="refresh" />
+      </button>
+      <button type="button" class="as-icon" aria-label="닫기" @click="open = false">
+        <Icon name="close" />
+      </button>
+    </div>
+
+    <div ref="body" class="as-body" aria-live="polite">
+      <div v-if="!messages.length" class="as-welcome">
+        <span class="as-avatar big"><Icon name="logo" /></span>
+        <strong>어떤 축제를 찾고 있나요?</strong>
+        <p>지역, 날짜, 분위기, 요금을 편하게 말해 주세요.<br />축제어때에 있는 축제 중에서 골라 드려요.</p>
+        <span class="as-label">이렇게 물어보세요</span>
+        <button v-for="ex in EXAMPLES" :key="ex.text" type="button" class="as-example" @click="ask(ex.text)">
+          {{ ex.text }}<span v-if="ex.login && !session.key" class="reason r">로그인</span>
+        </button>
+        <p class="as-info">
+          <Icon name="info" /><span
+            >교통편과 주차는 결과 카드의 <b>길찾기</b>에서 확인할 수 있어요. 일정 짜기는 아직
+            도와드리기 어려워요.</span
+          >
+        </p>
+      </div>
+
+      <template v-for="(m, i) in messages" :key="i">
+        <p v-if="m.role === 'user'" class="as-user">{{ m.text }}</p>
+        <div v-else class="as-bot" :class="{ error: m.error }">
+          <p class="as-reply">{{ m.reply }}</p>
+          <div v-if="m.chips?.length" class="as-chips">
+            <span v-for="c in m.chips" :key="c">{{ c }}</span>
+          </div>
+          <!-- 처음엔 모두 접힌 줄, 누른 축제 하나만 펼쳐서 버튼까지 보여 준다 -->
+          <template v-for="f in m.festivals || []" :key="f.id">
+            <article v-if="m.open === f.id" class="as-card">
+              <button type="button" class="as-card-top" aria-expanded="true" @click="m.open = null">
+                <Photo :src="f.image_url" :alt="f.title" />
+                <span class="as-card-copy">
+                  <strong>{{ f.title }}</strong>
+                  <small>{{ f.region }} {{ district(f) }} · {{ dates(f) }}</small>
+                  <small v-if="f.play_time">{{ f.play_time.split('\n')[0] }}</small>
+                  <span class="reasons">
+                    <span v-if="feeLabel(f)" :class="['reason r', f.fee_type]">{{ feeLabel(f) }}</span>
+                    <span class="reason t">{{ state(f) }}</span>
+                    <span v-for="r in f.reasons || []" :key="r" class="reason t">{{ r }}</span>
+                  </span>
+                </span>
+                <Icon name="down" class="as-fold" />
+              </button>
+              <div class="as-actions">
+                <RouterLink class="as-go" :to="'/festivals/' + f.id">자세히 보기</RouterLink>
+                <a class="as-line" :href="mapLink(f)" target="_blank" rel="noopener"
+                  ><Icon name="route" />길찾기</a
+                >
+                <ShareButton :f="f" />
+              </div>
+            </article>
+            <button v-else type="button" class="as-row" aria-expanded="false" @click="m.open = f.id">
+              <Photo :src="f.image_url" :alt="f.title" />
+              <span class="as-card-copy"
+                ><strong>{{ f.title }}</strong
+                ><small>{{ f.region }} {{ district(f) }} · {{ dates(f) }}<template v-if="km(f)"> · {{ km(f) }}</template></small></span
+              >
+              <span v-if="feeLabel(f)" :class="['reason r', f.fee_type]">{{ feeLabel(f) }}</span>
+              <Icon name="down" class="as-fold" />
+            </button>
+          </template>
+          <p v-for="note in m.notes || []" :key="note" class="as-note"><Icon name="info" />{{ note }}</p>
+        </div>
+      </template>
+
+      <p v-if="loading" class="as-bot as-typing" aria-label="답을 찾고 있어요"><i></i><i></i><i></i></p>
+    </div>
+
+    <div v-if="lastSuggestions().length" class="as-suggest">
+      <button v-for="s in lastSuggestions()" :key="s" type="button" @click="ask(s)">{{ s }}</button>
+    </div>
+    <form class="as-form" :class="{ ready: input.trim() }" @submit.prevent="ask()">
+      <label for="as-input" class="visually-hidden">축제 도우미에게 질문</label>
+      <input
+        id="as-input"
+        ref="field"
+        v-model="input"
+        :maxlength="MAX"
+        autocomplete="off"
+        :placeholder="messages.length ? '이어서 물어보세요' : '예: 이번 주말 아이랑 갈 만한 무료 축제'"
+      />
+      <button type="submit" aria-label="보내기" :disabled="!input.trim() || loading">
+        <Icon name="send" />
+      </button>
+    </form>
+  </section>
+
+  <button
+    type="button"
+    class="as-fab"
+    :class="{ on: open }"
+    :aria-expanded="open"
+    aria-controls="assistant"
+    :aria-label="open ? '축제 도우미 닫기' : '축제 도우미 열기'"
+    @click="toggle"
+  >
+    <Icon :name="open ? 'down' : 'chat'" /><span v-if="!open">축제 도우미</span>
+  </button>
+</template>

@@ -102,6 +102,9 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .detail-actions .line{border:1px solid #dfdfe5;color:var(--ink)}
 .detail-actions .line[aria-pressed=true] svg{fill:#ff4c4c;stroke:#ff4c4c}
 .detail-actions .solid{background:var(--red);color:white}
+.detail-actions .share-btn{border:1px solid #dfdfe5;color:var(--ink);width:100%}
+.detail-actions .share-pop>button{height:44px;padding:0 10px;border-radius:10px;font-size:14px;font-weight:600}
+.detail-actions .share-pop .share-close{height:50px}
 .detail-actions svg{width:20px;height:20px}
 .detail-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:40px;margin-top:56px;align-items:start}
 .block+.block{margin-top:48px}
