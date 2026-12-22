@@ -1,7 +1,7 @@
 <script setup>
 import { useRoute } from 'vue-router'
 import { get } from '../api'
-import { useData, dates, state, copy } from '../composables/data'
+import { useData, dates, state, copy, feeLabel } from '../composables/data'
 import Bookmark from '../components/Bookmark.vue'
 import PostRow from '../components/PostRow.vue'
 import KakaoMap from '../components/KakaoMap.vue'
@@ -58,9 +58,33 @@ function share() {
               <dt><Icon name="calendar" />기간</dt>
               <dd>{{ dates(f) }}</dd>
             </div>
+            <div v-if="f.play_time">
+              <dt><Icon name="clock" />시간</dt>
+              <dd class="pre">{{ f.play_time }}</dd>
+            </div>
+            <div v-if="f.fee">
+              <dt><Icon name="ticket" />요금</dt>
+              <dd class="pre">
+                <!-- 원문이 태그와 같으면("무료") 같은 말이 두 번 보이지 않게 태그 생략 -->
+                <span v-if="feeLabel(f) && f.fee.replace(/\s/g, '') !== feeLabel(f).replace(/\s/g, '')"
+                  :class="['reason r', f.fee_type]"
+                  >{{ feeLabel(f) }}</span
+                >{{ f.fee }}
+              </dd>
+            </div>
+            <div v-if="f.event_place">
+              <dt><Icon name="flag" />장소</dt>
+              <dd>{{ f.event_place }}</dd>
+            </div>
             <div>
               <dt><Icon name="pin" />주소</dt>
               <dd>{{ f.address }}</dd>
+            </div>
+            <div v-if="f.tel">
+              <dt><Icon name="phone" />문의</dt>
+              <dd>
+                <a :href="'tel:' + f.tel.replace(/[^0-9+]/g, '')">{{ f.tel }}</a>
+              </dd>
             </div>
           </dl>
           <div class="detail-actions">
@@ -77,6 +101,10 @@ function share() {
             <h2>축제 소개</h2>
             <p class="overview">{{ f.overview || '등록된 소개가 없어요.' }}</p>
             <p class="meta">출처: 한국관광공사</p>
+          </section>
+          <section v-if="f.program" class="block">
+            <h2>프로그램</h2>
+            <p class="overview">{{ f.program }}</p>
           </section>
           <section class="block">
             <h2>위치</h2>

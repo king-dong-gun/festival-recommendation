@@ -8,6 +8,15 @@ REGIONS = [
 ]
 
 
+# 요금 분류 (collect_details 가 fee 원문으로 판정). unknown 은 화면에 태그를 달지 않는다.
+FEE_TYPES = [
+    ('free', '무료'),
+    ('partial', '일부 유료'),
+    ('paid', '유료'),
+    ('unknown', '요금 상이·정보 없음'),
+]
+
+
 class Tag(models.Model):
     """축제 테마 태그 (#야경, #먹거리 ...). 목록은 festivals/tagging.py 참고."""
 
@@ -33,6 +42,13 @@ class Festival(models.Model):
     map_x = models.FloatField(null=True, blank=True)  # 경도
     map_y = models.FloatField(null=True, blank=True)  # 위도
     overview = models.TextField(null=True, blank=True)
+    # TourAPI detailIntro2 (축제 소개 정보). 없으면 빈 문자열. 수집: python manage.py collect_details
+    play_time = models.TextField(blank=True, default='')    # 운영 시간 (예: 17:00~23:00)
+    fee = models.TextField(blank=True, default='')          # 이용 요금 원문 (예: 무료(일부 체험 유료))
+    fee_type = models.CharField(max_length=10, choices=FEE_TYPES, default='unknown')  # fee 를 분류 (카드 태그·필터)
+    event_place = models.CharField(max_length=300, blank=True, default='')  # 행사 장소
+    program = models.TextField(blank=True, default='')      # 행사 프로그램
+    tel = models.CharField(max_length=100, blank=True, default='')  # 문의 전화
     tags = models.ManyToManyField(Tag, related_name='festivals', blank=True)
 
     class Meta:

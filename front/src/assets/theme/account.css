@@ -7,7 +7,7 @@
 .login-btn{background:var(--ink);color:white;padding:11px 20px;border-radius:40px;font-weight:700;font-size:15px}
 .login-btn:hover{background:#000}
 .profile{gap:8px;border:1px solid #e5e6eb;padding:5px 14px 5px 5px;border-radius:40px;font-weight:650;font-size:15px}
-.avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#ff8a5c,#fa552c);color:white;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;flex:none}
+.avatar{width:32px;height:32px;border-radius:50%;color:var(--muted);font-size:14px;display:flex;align-items:center;justify-content:center;flex:none}
 .avatar.lg{width:84px;height:84px;font-size:34px}
 .profile [data-icon=down] svg{width:16px;color:#6b6c79}
 body.subpage header{border-bottom:1px solid #eee;margin-bottom:0!important}
@@ -75,6 +75,7 @@ form.f .primary:hover{background:#e7461f}
 .reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
 .reason{font-size:12.5px;font-weight:650;padding:3px 9px;border-radius:20px;background:var(--soft);color:#555867}
 .reason.r{background:var(--blue);color:var(--blue-ink)}
+.reason.r.free{background:#e8f8f1;color:var(--green-ink)}  /* 요금 태그: 무료만 연한 녹색 */
 .reason.t{background:var(--peach);color:var(--peach-ink)}
 .reason.d{background:#e8f8f1;color:var(--green-ink)}
 .reason.s{background:#f3efff;color:#6a4fd8}  /* 작년 이맘때 열린 축제 (올해 일정이 아직 없을 때 채움) */

@@ -5,6 +5,7 @@ import svg from '../assets/korea-regions.svg?raw'
 import { useSession } from '../stores/session'
 import { get, allFestivals } from '../api'
 import { monthLabel, currentMonth, today, useData, redirectLogin } from '../composables/data'
+import FilterPick from '../components/FilterPick.vue'
 import KakaoMap from '../components/KakaoMap.vue'
 const regions = Array.from(
   new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('path'),
@@ -23,9 +24,14 @@ const saved = computed(() => session.key && route.query.saved === '1')
 const month = computed(() =>
   /^\d{4}-(0[1-9]|1[012])$/.test(route.query.month) ? route.query.month : currentMonth(),
 )
-const region = computed(() =>
-  regions.some((r) => r.name === route.query.region) ? route.query.region : '서울',
+const calendarRegion = computed(() =>
+  regions.some((r) => r.name === route.query.region) ? route.query.region : '',
 )
+const region = computed(() => calendarRegion.value || '서울')
+const options = (all, names) => [
+  { value: '', label: all },
+  ...names.map((name) => ({ value: name, label: name })),
+]
 const picked = computed(() => route.query.day || '')
 function set(q) {
   router.replace({ query: { ...route.query, day: undefined, ...q } })
@@ -49,10 +55,17 @@ const {
   const now = today()
   const rank = (f) => (f.end_date < now ? 2 : f.start_date > now ? 1 : 0)
   items.sort((a, b) => rank(a) - rank(b) || a.start_date.localeCompare(b.start_date))
-  const long = items.filter(
+  return { counts, items, month: m }
+})
+const schedule = computed(() => {
+  const { month: m, items } = data.value
+  const filtered = calendarRegion.value
+    ? items.filter((f) => f.region === calendarRegion.value)
+    : items
+  const long = filtered.filter(
     (f) => (Date.parse(f.end_date) - Date.parse(f.start_date)) / 86400000 + 1 > 31,
   )
-  const short = items.filter((f) => !long.includes(f))
+  const short = filtered.filter((f) => !long.includes(f))
   const d = new Date(m + '-01')
   const offset = d.getUTCDay()
   d.setUTCMonth(d.getUTCMonth() + 1, 0)
@@ -60,7 +73,7 @@ const {
     const date = m + '-' + String(i + 1).padStart(2, '0')
     return { date, items: short.filter((f) => f.start_date <= date && f.end_date >= date) }
   })
-  return { counts, items, offset, days, long, short, month: m }
+  return { offset, days, long, short }
 })
 // 마커 좌표만 별도로 받아 월/테마가 같으면 시도 변경 시에도 재사용한다.
 const {
@@ -74,7 +87,7 @@ const {
 const points = computed(() => markers.value?.filter((p) => p.region === region.value) ?? [])
 const list = computed(() =>
   calendar.value
-    ? data.value.days.find((d) => d.date === picked.value)?.items || data.value.short
+    ? schedule.value.days.find((d) => d.date === picked.value)?.items || schedule.value.short
     : data.value.items.filter((f) => f.region === region.value),
 )
 function toggleSaved() {
@@ -103,15 +116,22 @@ function color(v) {
         ><button @click="set({ month: currentMonth() })">{{ monthLabel(month) }}</button
         ><button aria-label="다음 달" @click="shift(1)"><Icon name="right" /></button>
       </div>
-      <select
-        aria-label="테마"
-        class="sort"
+      <FilterPick
+        v-if="calendar"
+        title="지역 선택"
+        icon="pin"
+        :value="calendarRegion"
+        :options="options('전체 지역', session.regions)"
+        @select="set({ region: $event || undefined, day: picked || undefined })"
+      />
+      <FilterPick
+        title="테마 선택"
+        icon="tag"
+        layout="theme"
         :value="$route.query.tag || ''"
-        @change="set({ tag: $event.target.value || undefined })"
-      >
-        <option value="">전체 테마</option>
-        <option v-for="t in session.tags" :key="t">{{ t }}</option>
-      </select>
+        :options="options('전체 테마', session.tags)"
+        @select="set({ tag: $event || undefined, day: picked || undefined })"
+      />
       <button class="toggle-chip" :aria-pressed="!!saved" @click="toggleSaved">
         <Icon name="heart" />찜한 축제만
       </button>
@@ -166,22 +186,31 @@ function color(v) {
             </div>
             <div class="cal">
               <b v-for="day in '일월화수목금토'" :key="day">{{ day }}</b><span
-                v-for="n in data.offset"
+                v-for="n in schedule.offset"
                 :key="'x' + n"
               ></span
               ><button
-                v-for="(d, i) in data.days"
+                v-for="(d, i) in schedule.days"
                 :key="d.date"
-                :class="{ today: d.date === today() }"
+                :class="{ today: d.date === today(), dim: d.date < today() }"
                 :aria-pressed="picked === d.date"
                 @click="set({ day: picked === d.date ? undefined : d.date })"
               >
-                {{ i + 1 }}<small>{{ d.items.length }}개</small>
+                {{ i + 1 }}<small v-if="d.items.length">{{ d.items.length }}개</small>
               </button>
             </div>
-            <details class="permanent">
-              <summary>상시 행사 · 31일 초과 ({{ data.long.length }})</summary>
-              <FestivalCard v-for="f in data.long" :key="f.id" :f compact />
+            <details v-if="schedule.long.length" class="permanent">
+              <summary>
+                <Icon name="calendar" />
+                <span class="permanent-copy">
+                  <strong>상시 행사 <span>{{ schedule.long.length }}개</span></strong>
+                  <small>31일 넘게 진행되는 축제예요.</small>
+                </span>
+                <Icon name="down" />
+              </summary>
+              <div class="side-items" role="region" aria-label="상시 행사 목록" tabindex="0">
+                <FestivalCard v-for="f in schedule.long" :key="f.id" :f compact />
+              </div>
             </details>
           </template>
         </section>
@@ -199,7 +228,7 @@ function color(v) {
               path: '/festivals',
               query: {
                 month,
-                region: calendar ? undefined : region,
+                region: calendar ? calendarRegion || undefined : region,
                 status: 'all',
                 tag: $route.query.tag,
                 bookmarked: saved ? 'me' : undefined,

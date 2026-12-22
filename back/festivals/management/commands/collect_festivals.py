@@ -5,6 +5,7 @@
     python manage.py collect_festivals                      # 2025-01-01 이후 시작 축제 수집
     python manage.py collect_festivals --start-date 20240101
     python manage.py collect_festivals --skip-overview      # 소개글(상세 API) 없이 빠르게
+    python manage.py collect_details                        # 그다음 운영 시간·요금 등 소개 정보 채우기
 
 결과물:
     festivals/fixtures/festivals.json   → python manage.py loaddata festivals
@@ -218,6 +219,12 @@ class Command(BaseCommand):
             self._fetch_overviews(list(festivals), cache)
             for cid, fest in festivals.items():
                 fest['overview'] = self._clean_overview(cache.get(cid))
+
+        # 소개 정보(운영 시간·요금 등): collect_details 가 받아 둔 캐시가 있으면 채운다 (여기서는 호출 안 함)
+        from .collect_details import intro_fields, load_intro_cache
+        intro_cache = load_intro_cache()
+        for cid, fest in festivals.items():
+            fest.update(intro_fields(intro_cache.get(cid)))
 
         # fixture 작성 (기존 pk 유지, 신규는 뒤에 이어 붙임)
         pk_map = self._existing_pks(output)

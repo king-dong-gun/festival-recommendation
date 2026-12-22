@@ -3,9 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
 import { useData } from '../composables/data'
+import FilterPick from '../components/FilterPick.vue'
 import PostRow from '../components/PostRow.vue'
 const route = useRoute(),
   router = useRouter()
+const orders = [
+  { value: '-created_at', label: '최신순' },
+  { value: '-like_count', label: '인기순' },
+  { value: '-comment_count', label: '댓글순' },
+]
 const term = ref('')
 watch(
   () => route.query.search,
@@ -76,16 +82,14 @@ function change(query) {
           placeholder="제목·내용 검색"
         />
       </div>
-      <select
-        class="sort"
-        aria-label="게시글 정렬"
+      <FilterPick
+        title="게시글 정렬"
+        icon="sort"
+        layout="order"
         :value="order"
-        @change="change({ ordering: $event.target.value })"
-      >
-        <option value="-created_at">최신순</option>
-        <option value="-like_count">인기순</option>
-        <option value="-comment_count">댓글순</option>
-      </select>
+        :options="orders"
+        @select="change({ ordering: $event })"
+      />
     </div>
     <div class="applied" v-if="$route.query.festival || $route.query.search || $route.query.author">
       <span

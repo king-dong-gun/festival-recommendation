@@ -28,8 +28,8 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .view-toggle button{gap:7px;padding:10px 18px;border-radius:10px;font-weight:700;font-size:15px;color:#656978}
 .view-toggle svg{width:18px;height:18px}
 .view-toggle button[aria-pressed=true]{background:var(--ink);color:white}
-.explore-filters{display:flex;align-items:center;gap:10px;margin-bottom:22px}
-.explore-filters .sort{margin-left:auto}
+.explore-filters{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:22px}
+.explore-filters>div:first-child{margin-right:auto}
 .explore{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:26px;align-items:start}
 .board{border:1px solid var(--line);border-radius:24px;padding:26px;position:relative}
 .side{border:1px solid var(--line);border-radius:24px;padding:24px;display:grid;gap:14px}
@@ -72,11 +72,10 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .cal b:nth-child(7){color:var(--blue-ink)}
 .cal button{height:86px;border-radius:12px;background:var(--soft);flex-direction:column;align-items:flex-start;justify-content:space-between;padding:10px;font-weight:700;font-size:15px}
 .cal button small{font-size:12px;font-weight:650;color:var(--peach-ink);background:var(--peach);border-radius:20px;padding:2px 7px}
-.cal button.zero small{visibility:hidden}
 .cal button.today{box-shadow:inset 0 0 0 2px #ffcfbd}
 .cal button[aria-pressed=true]{background:var(--red);color:white}
 .cal button[aria-pressed=true] small{background:#ffffff33;color:white}
-.cal button.dim{opacity:.35}
+.cal button.dim[aria-pressed=false]:not(:hover){opacity:.4}
 .cal .sun{color:#e5484d}
 
 /* 축제 상세 */
@@ -95,6 +94,9 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .info-list svg{width:19px;height:19px;color:#8b8f9b}
 .info-list dt{color:var(--muted);font-weight:600}
 .info-list dd{margin:0;font-weight:560}
+.info-list dd.pre{white-space:pre-line}
+.info-list dd .reason{display:inline-block;margin-right:6px;vertical-align:1px}
+.info-list dd a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .detail-actions{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px}
 .detail-actions button{height:52px;border-radius:14px;font-weight:720;font-size:16px;padding:0 18px}
 .detail-actions .line{border:1px solid #dfdfe5;color:var(--ink)}
@@ -169,7 +171,7 @@ body[data-view=search] #themes{margin:30px 0 34px}
 /* 축제 둘러보기: 지도 마커 */
 .toggle-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e1e2e8;border-radius:40px;padding:8px 14px;font-size:14px;font-weight:650;color:#555867;background:white}
 .toggle-chip svg{width:16px;height:16px}
-.toggle-chip[aria-pressed=true]{border-color:#ffc2b2;background:#fff4f0;color:#e5442a}
+.explore-filters .sort.filtered,.toggle-chip[aria-pressed=true]{border-color:#ffc2b2;background:#fff4f0;color:#e5442a}
 .toggle-chip[aria-pressed=true] svg{fill:#ff4c4c;stroke:#ff4c4c}
 .marker-block{margin-top:26px;border:1px solid var(--line);border-radius:24px;padding:24px}
 .marker-block .block-head h2{font-size:23px}
