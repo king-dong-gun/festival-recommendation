@@ -1,6 +1,8 @@
 <script setup>
 // 축제 도우미 (LLM 챗봇). 오른쪽 아래 버튼으로 여닫고, 페이지는 뒤에 그대로 둔다.
-// POST /api/assistant/ { message, filters } → { reply, chips, festivals, notes, suggestions, filters }
+// POST /api/assistant/ { message, filters, location } → { reply, chips, festivals, notes, suggestions, filters }
+// '가까운 순'을 물으면 서버가 need_location 으로 답하고, 그때만 브라우저 위치를 받아 다시 묻는다.
+// 위치는 이 화면에서만 들고 있고 서버는 거리 계산에만 쓴다 (LLM 에 보내지 않음).
 import { ref, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { post } from '../api'
@@ -9,6 +11,7 @@ import { dates, state, feeLabel } from '../composables/data'
 import ShareButton from './ShareButton.vue'
 
 const MAX = 200
+const NO_LOCATION = '위치를 확인하지 못해 가까운 순으로 찾을 수 없어요. 브라우저에서 위치 권한을 허용하거나 지역을 말해 주세요.'
 const EXAMPLES = [
   { text: '이번 주말에 갈 만한 무료 축제' },
   { text: '부산 야경 축제 추천해줘' },
@@ -22,10 +25,12 @@ const open = ref(false),
   loading = ref(false),
   messages = ref([]),
   filters = ref(null),
+  location = ref(null),
   body = ref(),
   field = ref()
 
 const district = (f) => f.address?.split(' ')[1] || ''
+const km = (f) => f.reasons?.find((r) => r.endsWith('km'))  // 가까운 순일 때 접힌 줄에도 거리 표시
 const mapLink = (f) =>
   'https://map.kakao.com/link/' +
   (f.map_y != null && f.map_x != null
@@ -46,6 +51,16 @@ function reset() {
   input.value = ''
   field.value?.focus()
 }
+function myLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null)
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(null),
+      { timeout: 10000, maximumAge: 10 * 60 * 1000 },
+    )
+  })
+}
 function failText(e) {
   const status = e.response?.status
   if (status === 429) return '질문이 너무 많아요. 잠시 후 다시 물어봐 주세요.'
@@ -61,7 +76,14 @@ async function ask(text = input.value) {
   loading.value = true
   scrollEnd()
   try {
-    const data = await post('assistant/', { message, filters: filters.value })
+    let data = await post('assistant/', { message, filters: filters.value, location: location.value })
+    if (data.need_location) {
+      location.value = await myLocation()
+      // 위치를 붙여 같은 조건으로 다시 묻는다 (reuse: 서버가 LLM 을 다시 부르지 않음)
+      data = location.value
+        ? await post('assistant/', { message, filters: data.filters, location: location.value, reuse: true })
+        : { ...data, reply: NO_LOCATION }
+    }
     filters.value = data.filters || null
     messages.value.push({ role: 'bot', ...data })
   } catch (e) {
@@ -130,9 +152,10 @@ watch(
           <div v-if="m.chips?.length" class="as-chips">
             <span v-for="c in m.chips" :key="c">{{ c }}</span>
           </div>
-          <template v-for="(f, n) in m.festivals || []" :key="f.id">
-            <article v-if="n === 0" class="as-card">
-              <RouterLink class="as-card-top" :to="'/festivals/' + f.id">
+          <!-- 처음엔 모두 접힌 줄, 누른 축제 하나만 펼쳐서 버튼까지 보여 준다 -->
+          <template v-for="f in m.festivals || []" :key="f.id">
+            <article v-if="m.open === f.id" class="as-card">
+              <button type="button" class="as-card-top" aria-expanded="true" @click="m.open = null">
                 <Photo :src="f.image_url" :alt="f.title" />
                 <span class="as-card-copy">
                   <strong>{{ f.title }}</strong>
@@ -144,7 +167,8 @@ watch(
                     <span v-for="r in f.reasons || []" :key="r" class="reason t">{{ r }}</span>
                   </span>
                 </span>
-              </RouterLink>
+                <Icon name="down" class="as-fold" />
+              </button>
               <div class="as-actions">
                 <RouterLink class="as-go" :to="'/festivals/' + f.id">자세히 보기</RouterLink>
                 <a class="as-line" :href="mapLink(f)" target="_blank" rel="noopener"
@@ -153,14 +177,15 @@ watch(
                 <ShareButton :f="f" />
               </div>
             </article>
-            <RouterLink v-else class="as-row" :to="'/festivals/' + f.id">
+            <button v-else type="button" class="as-row" aria-expanded="false" @click="m.open = f.id">
               <Photo :src="f.image_url" :alt="f.title" />
               <span class="as-card-copy"
                 ><strong>{{ f.title }}</strong
-                ><small>{{ f.region }} {{ district(f) }} · {{ dates(f) }}</small></span
+                ><small>{{ f.region }} {{ district(f) }} · {{ dates(f) }}<template v-if="km(f)"> · {{ km(f) }}</template></small></span
               >
               <span v-if="feeLabel(f)" :class="['reason r', f.fee_type]">{{ feeLabel(f) }}</span>
-            </RouterLink>
+              <Icon name="down" class="as-fold" />
+            </button>
           </template>
           <p v-for="note in m.notes || []" :key="note" class="as-note"><Icon name="info" />{{ note }}</p>
         </div>

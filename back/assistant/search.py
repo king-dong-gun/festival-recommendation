@@ -1,0 +1,418 @@
+"""
+축제 도우미: LLM 이 뽑은 조건을 검증하고, 우리 DB 에서 축제를 찾아 답을 만든다.
+
+1) clean(): LLM 응답·직전 조건을 허용된 값만 남긴다 (지역·테마는 목록에 있는 것만, 날짜는 형식 검사)
+2) 검색: 조건으로 거르고 정렬해 최대 6개
+     sort  default 진행 중·가까운 날짜 순 (60일 넘는 상설 행사는 뒤로)
+           popular 찜 많은 순 / soon 시작일 순 / reviews 후기 많은 순
+           distance 내 위치에서 가까운 순 (위치는 프론트가 브라우저에서 받아 보내고, LLM 에는 보내지 않는다)
+     basis bookmarks·reviews·preferences 면 그 기준과 지역·테마가 맞는 축제만 점수순
+           (찜·후기 기준이면 이미 찜·후기한 축제는 뺀다)
+3) 결과가 없으면 조건을 하나씩 풀어서 다시 찾는다
+     날짜를 말했으면 같은 조건으로 작년 같은 시기 → 테마 → 키워드 → 무료 → 지역 순으로 뺀다
+4) 답 문장·안내·이어서 물어볼 말은 템플릿으로 만든다 (LLM 이 축제 정보를 지어내지 않게)
+"""
+
+import calendar
+import math
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from django.db.models import Count, Q
+
+from festivals import recommendations
+from festivals.models import REGIONS, Festival, Tag
+
+LIMIT = 6
+MAX_TAGS = 2
+MAX_KEYWORD = 30
+MAX_LABEL = 12
+MAX_RANGE_DAYS = 366
+LONG_DAYS = 60
+SORTS = {'default': None, 'popular': '찜 많은 순', 'soon': '시작일 순', 'reviews': '후기 많은 순',
+         'distance': '가까운 순'}
+BASES = {
+    'bookmarks': '찜한 축제와 비슷한',
+    'reviews': '후기를 쓴 축제와 비슷한',
+    'preferences': '내 취향에 맞는',
+}
+FREE_TYPES = ('free', 'partial')
+ONGOING = '진행 중'
+STOPWORDS = {'축제', '행사', '페스티벌', '축제들'}
+
+GREETING = '안녕하세요! 지역, 날짜, 분위기를 말해 주시면 축제어때에 있는 축제 중에서 골라 드릴게요.'
+UNSUPPORTED = "저는 축제 찾기만 도와드릴 수 있어요. '이번 주말 서울 축제'처럼 물어봐 주세요."
+EXAMPLES = ['이번 주말에 갈 만한 무료 축제', '부산 야경 축제 추천해줘', '아이랑 갈 만한 체험 축제']
+NOTE_TRANSIT = '교통편과 주차는 카드의 길찾기에서 출발지를 넣으면 볼 수 있어요.'
+NOTE_PLAN = '여행 일정은 아직 짜 드리기 어려워요. 자세히 보기에서 시간과 장소를 확인해 주세요.'
+NOTE_PARTIAL = '일부 유료로 표시된 축제는 체험·공연 일부에 요금이 있어요.'
+NOTE_UNKNOWN = '요금 정보가 없는 축제는 공연·체험마다 요금이 다를 수 있어요. 자세히 보기에서 확인해 주세요.'
+NOTE_DISTANCE = '거리는 내 위치에서 축제장까지의 직선거리예요.'
+NEED_LOCATION = '내 위치를 알려 주시면 가까운 순으로 찾아 드릴게요.'
+NOTE_LAST_YEAR = '이 시기 일정이 아직 올라오지 않아 작년 같은 시기에 열린 축제를 보여 드려요. 올해 날짜는 바뀔 수 있어요.'
+
+
+@dataclass
+class Conditions:
+    regions: list = field(default_factory=list)
+    start: date = None
+    end: date = None
+    date_label: str = None
+    tags: list = field(default_factory=list)
+    keyword: str = None
+    free: bool = False
+    sort: str = 'default'
+    basis: str = None
+    location: tuple = None  # (위도, 경도) 가까운 순 정렬용, filters(→ LLM)에는 넣지 않는다
+
+    def to_json(self):
+        return {
+            'regions': self.regions,
+            'start': self.start.isoformat() if self.start else None,
+            'end': self.end.isoformat() if self.end else None,
+            'date_label': self.date_label,
+            'tags': self.tags,
+            'keyword': self.keyword,
+            'free': self.free,
+            'sort': self.sort,
+            'basis': self.basis,
+        }
+
+    def chips(self):
+        chips = list(self.regions)
+        if self.start:
+            chips.append(self.date_label or date_text(self.start, self.end))
+        if self.keyword:
+            chips.append(f"'{self.keyword}'")
+        if self.free:
+            chips.append('무료')
+        chips += [f'#{tag}' for tag in self.tags]
+        if SORTS.get(self.sort):
+            chips.append(SORTS[self.sort])
+        return chips
+
+
+def date_text(start, end):
+    """2026-12-01~2026-12-31 → '2026년 12월', 그 밖에는 '12.26~12.27'."""
+    if start.day == 1 and end == start.replace(day=calendar.monthrange(start.year, start.month)[1]):
+        return f'{start.year}년 {start.month}월'
+    if start == end:
+        return f'{start.month}.{start.day}'
+    return f'{start.month}.{start.day}~{end.month}.{end.day}'
+
+
+def _parse_date(value):
+    try:
+        return date.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+def _text(value, limit):
+    if not isinstance(value, str):
+        return None
+    value = ' '.join(value.split())[:limit]
+    return value or None
+
+
+def _names(value, allowed, limit=None):
+    if not isinstance(value, list):
+        return []
+    names = []
+    for name in value:
+        if isinstance(name, str) and name in allowed and name not in names:
+            names.append(name)
+    return names[:limit] if limit else names
+
+
+def clean(raw, tag_names):
+    """LLM 응답이나 프론트가 보낸 직전 조건 → 허용된 값만 남긴 Conditions."""
+    if not isinstance(raw, dict):
+        return Conditions()
+    start, end = _parse_date(raw.get('start')), _parse_date(raw.get('end'))
+    if start and not end:
+        end = start
+    elif end and not start:
+        start = end
+    if start and end < start:
+        start, end = end, start
+    if start and (end - start).days > MAX_RANGE_DAYS:
+        start = end = None
+    sort = raw.get('sort') if raw.get('sort') in SORTS else 'default'
+    basis = raw.get('basis') if raw.get('basis') in BASES else None
+    return Conditions(
+        regions=_names(raw.get('regions'), REGIONS),
+        start=start,
+        end=end,
+        date_label=_text(raw.get('date_label'), MAX_LABEL) if start else None,
+        tags=_names(raw.get('tags'), tag_names, MAX_TAGS),
+        keyword=_text(raw.get('keyword'), MAX_KEYWORD),
+        free=raw.get('free') is True,
+        sort=sort,
+        basis=basis,
+    )
+
+
+# ---------- 검색 ----------
+
+def _queryset(cond, today, start=None, end=None):
+    queryset = Festival.objects.prefetch_related('tags')
+    if cond.regions:
+        queryset = queryset.filter(region__in=cond.regions)
+    if cond.tags:
+        queryset = queryset.filter(tags__name__in=cond.tags).distinct()
+    for word in keyword_words(cond.keyword):  # 낱말마다 이름·주소·장소·소개·프로그램 중 하나에 있어야 함
+        queryset = queryset.filter(Q(title__icontains=word) | Q(address__icontains=word)
+                                   | Q(event_place__icontains=word) | Q(overview__icontains=word)
+                                   | Q(program__icontains=word))
+    if cond.free:
+        queryset = queryset.filter(fee_type__in=FREE_TYPES)
+    if cond.sort == 'distance':
+        queryset = queryset.filter(map_x__isnull=False, map_y__isnull=False)
+    if start:
+        queryset = queryset.filter(start_date__lte=end, end_date__gte=start)
+        if end >= today:  # 이번 달처럼 오늘이 낀 기간이면 이미 끝난 축제는 뺀다
+            queryset = queryset.filter(end_date__gte=today)
+    else:
+        queryset = queryset.filter(end_date__gte=today)
+    return queryset
+
+
+def keyword_words(keyword):
+    """'강릉 커피 축제' → ['강릉', '커피'] (축제·행사 같은 말은 뺀다)"""
+    return [w for w in (keyword or '').split() if w not in STOPWORDS]
+
+
+def distance_km(location, festival):
+    """두 좌표 사이 직선거리 (km, 하버사인)"""
+    lat1, lng1, lat2, lng2 = map(math.radians, (*location, festival.map_y, festival.map_x))
+    a = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(a))
+
+
+def km_text(km):
+    return f'{km:.1f}km' if km < 10 else f'{km:.0f}km'
+
+
+def _visit_order(festival, today):
+    """갈 수 있는 날(진행 중이면 오늘)이 빠른 순 → 기간이 짧은 순."""
+    return max(festival.start_date, today), (festival.end_date - festival.start_date).days, festival.pk
+
+
+def _date_reason(festival, today):
+    if festival.end_date < today:
+        return f'{festival.start_date.year}년 {festival.start_date.month}월 개최'
+    return recommendations._date_score(festival, today)[1]
+
+
+def _rank(festivals, cond, pref, today):
+    """정렬하고 카드에 보여 줄 추천 이유를 붙인다."""
+    ranked = []
+    for festival in festivals:
+        reasons = []
+        if pref is not None:
+            score, pref_reasons = recommendations._preference_score(festival, pref)
+            if score == 0:
+                continue
+            if festival.end_date >= today:
+                score += recommendations._date_score(festival, today)[0]
+            festival.rank = (-score, *_visit_order(festival, today))
+            # 답 문장에 이미 '찜한 축제와 비슷한'이 있으므로 카드에는 지역·테마만
+            reasons += [r for r in pref_reasons if r != recommendations.ACTIVITY_REASON]
+        elif cond.sort == 'popular':
+            festival.rank = (-festival.saves, *_visit_order(festival, today))
+            if festival.saves:
+                reasons.append(f'찜 {festival.saves}개')
+        elif cond.sort == 'reviews':
+            festival.rank = (-festival.reviews, *_visit_order(festival, today))
+            if festival.reviews:
+                reasons.append(f'후기 {festival.reviews}개')
+        elif cond.sort == 'distance':
+            km = distance_km(cond.location, festival)
+            festival.rank = (km, *_visit_order(festival, today))
+            reasons.append(km_text(km))
+        elif cond.sort == 'soon':
+            # 곧 시작하는 축제가 먼저, 이미 시작한 축제는 그 뒤에
+            festival.rank = (festival.start_date < today, festival.start_date, festival.pk)
+        else:
+            long = (festival.end_date - festival.start_date).days > LONG_DAYS
+            festival.rank = (long, *_visit_order(festival, today))
+        date_reason = _date_reason(festival, today)
+        if date_reason != ONGOING:  # 진행 중은 카드의 상태 배지와 겹친다
+            reasons.append(date_reason)
+        festival.reasons = reasons[:3]
+        ranked.append(festival)
+    ranked.sort(key=lambda f: f.rank)
+    return ranked
+
+
+def _pick(ranked, pref):
+    """같은 축제(연도·회차만 다른 것)는 하나만, 찜·후기 기준이면 이미 본 축제는 빼고 최대 LIMIT 개."""
+    seen_ids = set(pref.seen_ids) if pref else set()
+    seen_titles = set(pref.seen_titles) if pref else set()
+    results = []
+    for festival in ranked:
+        key = recommendations._base_title(festival.title)
+        if festival.pk in seen_ids or key in seen_titles:
+            continue
+        seen_titles.add(key)
+        results.append(festival)
+        if len(results) == LIMIT:
+            break
+    return results
+
+
+def _search(cond, pref, today, start, end):
+    queryset = _queryset(cond, today, start, end)
+    if pref is None and cond.sort == 'popular':
+        queryset = queryset.annotate(saves=Count('bookmarks', distinct=True))
+    elif pref is None and cond.sort == 'reviews':
+        queryset = queryset.annotate(reviews=Count('posts', filter=Q(posts__category='review'), distinct=True))
+    return _pick(_rank(queryset, cond, pref, today), pref)
+
+
+def _relaxations(cond):
+    """조건을 하나씩 뺀 단계들: (조건, 뺀 것 설명)."""
+    steps = [(cond, None)]
+    current, dropped = cond, []
+    for attr, empty, label in (('tags', [], lambda c: ' '.join(f'#{t}' for t in c.tags)),
+                               ('keyword', None, lambda c: f"'{c.keyword}'"),
+                               ('free', False, lambda c: '무료'),
+                               ('regions', [], lambda c: '·'.join(c.regions))):
+        if getattr(current, attr):
+            dropped.append(label(current))
+            current = Conditions(**{**current.__dict__, attr: empty})
+            steps.append((current, ', '.join(dropped)))
+    return steps
+
+
+def find(cond, pref, today):
+    """(축제 목록, 뺀 조건 설명, 작년 기준 여부)."""
+    for step, dropped in _relaxations(cond):
+        results = _search(step, pref, today, cond.start, cond.end)
+        if results:
+            return results, dropped, False
+        if cond.start:
+            last_start, last_end = _last_year(cond.start), _last_year(cond.end)
+            results = _search(step, pref, today, last_start, last_end)
+            if results:
+                return results, dropped, True
+    return [], None, False
+
+
+def _last_year(day):
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:  # 2월 29일
+        return day.replace(year=day.year - 1, day=28)
+
+
+def basis_preference(user, basis):
+    if basis == 'preferences':
+        return recommendations.Preference(
+            regions=list(user.preferred_regions or []),
+            tag_ids=set(user.preferred_tags.values_list('id', flat=True)),
+        )
+    pref = recommendations.Preference()
+    ids = (recommendations.bookmarked_ids(user) if basis == 'bookmarks'
+           else recommendations.reviewed_ids(user))
+    recommendations.add_activity(pref, ids)
+    return pref
+
+
+# ---------- 답 만들기 ----------
+
+def _suggestions(cond, user):
+    candidates = []
+    candidates.append('다음 달은?' if cond.start else '이번 주말 축제')
+    if not cond.free:
+        candidates.append('무료 축제만')
+    if cond.sort != 'popular' and not cond.basis:
+        candidates.append('찜 많은 순으로')
+    if user.is_authenticated and not cond.basis:
+        candidates.append('내 취향에 맞는 축제')
+    return candidates[:3]
+
+
+def _reply(cond, count, dropped):
+    if dropped:
+        return f'딱 맞는 축제가 없어서 {dropped} 조건을 빼고 {count}개를 찾았어요.'
+    if cond.basis:
+        return f'{BASES[cond.basis]} 축제 {count}개를 골랐어요.'
+    sort = SORTS.get(cond.sort)
+    chips = ', '.join(chip for chip in cond.chips() if chip != sort)
+    if chips and sort:
+        return f'{chips} 축제를 {sort}으로 {count}개 찾았어요.'
+    if chips:
+        return f'{chips} 조건으로 축제 {count}개를 찾았어요.'
+    if sort:
+        return f'{sort}으로 축제 {count}개를 찾았어요.'
+    return f'지금 갈 수 있는 축제 {count}개를 골랐어요.'
+
+
+def answer(raw, previous, user, today, location=None):
+    """LLM 응답(raw) + 직전 조건(previous) → 프론트 응답 dict (festivals 는 모델 객체 목록).
+
+    가까운 순인데 위치가 없으면 need_location=True 로 답하고, 프론트가 위치를 받아 다시 묻는다.
+    """
+    tag_names = set(Tag.objects.values_list('name', flat=True))
+    intent = raw.get('intent')
+    if intent in ('greeting', 'unsupported'):
+        return {
+            'reply': GREETING if intent == 'greeting' else UNSUPPORTED,
+            'chips': [], 'festivals': [], 'notes': [],
+            'suggestions': EXAMPLES, 'filters': previous.to_json(),
+        }
+
+    cond = clean(raw, tag_names)
+    cond.location = location
+    if cond.sort == 'distance' and not location:
+        return {
+            'reply': NEED_LOCATION, 'chips': cond.chips(), 'festivals': [], 'notes': [],
+            'suggestions': [], 'filters': cond.to_json(), 'need_location': True,
+        }
+    notes = []
+    if raw.get('plan') is True:
+        notes.append(NOTE_PLAN)
+
+    pref = None
+    if cond.basis:
+        if not user.is_authenticated:
+            cond.basis = None
+            return {
+                'reply': '로그인하면 내 찜·후기·취향을 바탕으로 골라 드릴 수 있어요.',
+                'chips': [], 'festivals': [], 'notes': notes,
+                'suggestions': EXAMPLES, 'filters': cond.to_json(),
+            }
+        pref = basis_preference(user, cond.basis)
+        if pref.is_empty:
+            label = {'bookmarks': '찜한 축제가', 'reviews': '후기를 쓴 축제가', 'preferences': '저장한 선호 지역·테마가'}
+            notes.append(f'아직 {label[cond.basis]} 없어서 찜 많은 축제를 보여 드려요.')
+            cond.basis, cond.sort, pref = None, 'popular', None
+
+    festivals, dropped, last_year = find(cond, pref, today)
+    if not festivals:
+        return {
+            'reply': '조건에 맞는 축제를 찾지 못했어요. 지역이나 날짜를 바꿔 물어봐 주세요.',
+            'chips': cond.chips(), 'festivals': [], 'notes': notes,
+            'suggestions': _suggestions(cond, user), 'filters': cond.to_json(),
+        }
+
+    if last_year:
+        notes.append(NOTE_LAST_YEAR)
+    if cond.free and any(f.fee_type == 'partial' for f in festivals):
+        notes.append(NOTE_PARTIAL)
+    if any(f.fee_type == 'unknown' for f in festivals):
+        notes.append(NOTE_UNKNOWN)
+    if raw.get('transit') is True:
+        notes.append(NOTE_TRANSIT)
+    if cond.sort == 'distance' and not cond.basis:
+        notes.append(NOTE_DISTANCE)
+    return {
+        'reply': _reply(cond, len(festivals), dropped),
+        'chips': cond.chips(),
+        'festivals': festivals,
+        'notes': notes,
+        'suggestions': _suggestions(cond, user),
+        'filters': cond.to_json(),
+    }
