@@ -1,4 +1,5 @@
 <script setup>
+import UserAvatar from './components/UserAvatar.vue'
 import { ref } from 'vue'
 import { useSession } from './stores/session'
 import { useRouter } from 'vue-router'
@@ -50,13 +51,7 @@ async function logout() {
           @focusout="!$event.currentTarget.contains($event.relatedTarget) && (menu = false)"
         >
           <button class="profile" :aria-expanded="menu" @click="menu = !menu">
-            <span class="avatar"
-              ><img
-                v-if="session.user.profile_image"
-                :src="session.user.profile_image"
-                alt=""
-              /><template v-else>{{ session.user.nickname[0] }}</template></span
-            ><span class="nick">{{ session.user.nickname }}</span
+            <UserAvatar :src="session.user.profile_image" /><span class="nick">{{ session.user.nickname }}</span
             ><Icon name="down" />
           </button>
           <div v-if="menu" class="dropdown">

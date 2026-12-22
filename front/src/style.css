@@ -60,6 +60,10 @@ nav button,
   display: inline-block;
   vertical-align: bottom;
 }
+.avatar [data-icon="user"] svg {
+  width: 1.6em;
+  height: 1.6em;
+}
 .avatar img {
   width: 100%;
   height: 100%;

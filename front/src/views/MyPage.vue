@@ -1,4 +1,5 @@
 <script setup>
+import UserAvatar from '../components/UserAvatar.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useData } from '../composables/data'
@@ -81,11 +82,7 @@ async function save(type) {
     <LoadState :loading :error @retry="reload"
       ><div v-if="s.user" class="mypage">
         <aside class="me-card">
-          <span class="avatar lg"
-            ><img v-if="s.user.profile_image" :src="s.user.profile_image" alt="" /><template v-else>{{
-              s.user.nickname[0]
-            }}</template></span
-          >
+          <UserAvatar class="lg" :src="s.user.profile_image" />
           <strong>{{ s.user.nickname }}</strong><span class="mail">{{ s.user.email }}</span>
           <div class="stats">
             <RouterLink to="/bookmarks"
