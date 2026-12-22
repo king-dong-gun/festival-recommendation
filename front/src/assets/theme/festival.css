@@ -1,0 +1,194 @@
+/* 축제 찾기 · 축제 둘러보기(지도/달력) · 축제 상세 (style.css, account.css 위에 덧씌움) */
+.page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:26px}
+.page-head h1{font-size:34px;letter-spacing:-.05em;font-weight:800;line-height:1.2}
+.page-head p{color:var(--muted);margin-top:8px;font-size:16px}
+.count-t em{font-style:normal;color:var(--red)}
+
+/* 축제 찾기 */
+body[data-view=search] #themes{margin:30px 0 34px}
+.filter-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}
+.filter-bar h2{font-size:26px}
+.filter-bar .right{display:flex;align-items:center;gap:10px}
+.seg{display:inline-flex;background:var(--soft);border-radius:40px;padding:4px;gap:2px}
+.seg button{padding:8px 16px;border-radius:40px;font-size:14px;font-weight:650;color:#656978}
+.seg button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #20243622}
+.sort{display:flex;align-items:center;gap:6px;border:1px solid #e1e2e8;border-radius:40px;padding:8px 14px;font-size:14px;font-weight:620;color:#414250}
+.sort svg{width:15px;height:15px}
+.applied{display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 22px}
+.applied span{display:inline-flex;align-items:center;gap:4px;background:var(--peach);color:var(--peach-ink);font-size:13px;font-weight:650;padding:6px 8px 6px 12px;border-radius:30px}
+.applied span svg{width:14px;height:14px}
+.applied button{font-size:13px;color:var(--muted);text-decoration:underline}
+.pager{display:flex;justify-content:center;gap:6px;margin-top:44px}
+.pager button{width:38px;height:38px;border-radius:10px;font-weight:650;color:#656978}
+.pager button[aria-current=page]{background:var(--ink);color:white}
+.pager svg{width:16px}
+
+/* 축제 둘러보기: 보기 전환 */
+.view-toggle{display:inline-flex;border:1px solid #e1e2e8;border-radius:14px;padding:4px;gap:4px;background:white}
+.view-toggle button{gap:7px;padding:10px 18px;border-radius:10px;font-weight:700;font-size:15px;color:#656978}
+.view-toggle svg{width:18px;height:18px}
+.view-toggle button[aria-pressed=true]{background:var(--ink);color:white}
+.explore-filters{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.explore-filters .sort{margin-left:auto}
+.explore{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:26px;align-items:start}
+.board{border:1px solid var(--line);border-radius:24px;padding:26px;position:relative}
+.side{border:1px solid var(--line);border-radius:24px;padding:24px;display:grid;gap:14px}
+.side-head{display:flex;justify-content:space-between;align-items:baseline}
+.side-head h2{font-size:23px}
+.side-head h2 em{font-style:normal;color:var(--red)}
+.side-head span{font-size:13px;color:var(--muted)}
+.side .more{display:flex;justify-content:center;gap:4px;border:1px solid #e1e2e8;border-radius:12px;padding:12px;font-weight:680;font-size:15px;color:#414250}
+.side .more svg{width:16px}
+.row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;align-items:center;text-align:left;padding:4px 0}
+.row img{width:96px;height:72px;object-fit:cover;border-radius:12px;display:block}
+.row .status{font-size:11px;padding:3px 8px;background:var(--soft)}
+.row strong{display:block;font-size:16px;margin:6px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .meta{font-size:13px;margin:0}
+.row .meta svg{width:13px;height:13px}
+.row+.row{border-top:1px solid var(--line);padding-top:14px}
+
+/* 지도로 보기 */
+.map{position:relative;width:100%;max-width:560px;margin:0 auto}
+.map svg{width:100%;height:auto;display:block}
+.map path{fill:var(--c,#f1f1f4);stroke:white;stroke-width:1.2;stroke-linejoin:round;cursor:pointer}
+.map path.on{stroke:var(--ink);stroke-width:2.2}
+.map .pin{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;font-size:11.5px;font-weight:700;line-height:1.2;color:#30323f;pointer-events:none;text-shadow:0 0 3px white,0 0 3px white}
+.map .pin b{font-size:12.5px;color:var(--ink)}
+.map .pin.on{background:var(--ink);color:white;text-shadow:none;border-radius:10px;padding:4px 8px}
+.map .pin.on b{color:white}
+.board-note{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:13px;color:var(--muted)}
+.legend{display:flex;align-items:center;gap:8px}
+.legend i{width:120px;height:10px;border-radius:10px;background:linear-gradient(90deg,#fff0e6,#ffb48f,#fa552c,#c63a17)}
+
+/* 달력으로 보기 */
+.cal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.cal-head h2{font-size:25px}
+.cal-head .nav{display:flex;gap:6px}
+.cal-head .nav button{width:38px;height:38px;border:1px solid #e1e2e8;border-radius:10px}
+.cal-head .nav svg{width:18px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cal b{text-align:center;font-size:14px;color:var(--muted);padding:6px 0}
+.cal b:first-child{color:#e5484d}
+.cal b:nth-child(7){color:var(--blue-ink)}
+.cal button{height:86px;border-radius:12px;background:var(--soft);flex-direction:column;align-items:flex-start;justify-content:space-between;padding:10px;font-weight:700;font-size:15px}
+.cal button small{font-size:12px;font-weight:650;color:var(--peach-ink);background:var(--peach);border-radius:20px;padding:2px 7px}
+.cal button.zero small{visibility:hidden}
+.cal button.today{box-shadow:inset 0 0 0 2px #ffcfbd}
+.cal button[aria-pressed=true]{background:var(--red);color:white}
+.cal button[aria-pressed=true] small{background:#ffffff33;color:white}
+.cal button.dim{opacity:.35}
+.cal .sun{color:#e5484d}
+
+/* 축제 상세 */
+.crumb{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px;margin-bottom:18px}
+.crumb svg{width:14px;height:14px}
+.detail-top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;align-items:start}
+.detail-top .photo{border-radius:24px;overflow:hidden;aspect-ratio:1.4;position:relative}
+.detail-top .photo img{width:100%;height:100%;object-fit:cover;display:block}
+.detail-info{display:grid;gap:14px}
+.detail-info .status{background:#e8f8f1;color:var(--green-ink);justify-self:start}
+.detail-info h1{font-size:40px;letter-spacing:-.055em;font-weight:820;line-height:1.2}
+.tag-row{display:flex;flex-wrap:wrap;gap:6px}
+.tag-row span{font-size:13px;font-weight:650;padding:5px 11px;border-radius:20px;background:var(--peach);color:var(--peach-ink)}
+.info-list{display:grid;gap:12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0;margin:4px 0}
+.info-list div{display:grid;grid-template-columns:22px 64px minmax(0,1fr);gap:8px;align-items:start;font-size:15px}
+.info-list svg{width:19px;height:19px;color:#8b8f9b}
+.info-list dt{color:var(--muted);font-weight:600}
+.info-list dd{margin:0;font-weight:560}
+.detail-actions{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px}
+.detail-actions button{height:52px;border-radius:14px;font-weight:720;font-size:16px;padding:0 18px}
+.detail-actions .line{border:1px solid #dfdfe5;color:var(--ink)}
+.detail-actions .line[aria-pressed=true] svg{fill:#ff4c4c;stroke:#ff4c4c}
+.detail-actions .solid{background:var(--red);color:white}
+.detail-actions svg{width:20px;height:20px}
+.detail-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:40px;margin-top:56px;align-items:start}
+.block+.block{margin-top:48px}
+.block h2{font-size:25px;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.block h2 small{font-size:15px;color:var(--red);font-weight:700}
+.overview{font-size:16px;line-height:1.8;color:#3a3d4c;white-space:pre-line;word-break:keep-all}
+.block-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.block-head h2{margin:0}
+.block-head .solid{background:var(--ink);color:white;border-radius:12px;padding:10px 16px;font-weight:700;font-size:14px}
+.block-head .solid svg{width:16px;height:16px}
+
+/* 카카오맵 자리 (실제 화면에서는 Kakao Maps JS SDK로 교체) */
+.kmap{position:relative;height:300px;border-radius:20px;overflow:hidden;border:1px solid var(--line);
+  background:
+    linear-gradient(28deg,transparent 47%,#ffffff 47%,#ffffff 53%,transparent 53%) 0 0/100% 100%,
+    linear-gradient(-62deg,transparent 48.5%,#ffffff 48.5%,#ffffff 51.5%,transparent 51.5%) 0 0/100% 100%,
+    linear-gradient(90deg,transparent 64%,#cfe6f7 64%,#cfe6f7 70%,transparent 70%) 0 0/100% 100%,
+    linear-gradient(0deg,#e9eee5 0 0)}
+.kmap .blk{position:absolute;background:#dfe6d8;border-radius:6px}
+.kmap .marker{position:absolute;left:46%;top:38%;display:flex;flex-direction:column;align-items:center;gap:4px}
+.kmap .marker strong{background:white;border-radius:10px;padding:6px 10px;font-size:13px;box-shadow:0 2px 8px #20243626;white-space:nowrap}
+.kmap .marker span{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--red);border:3px solid white;box-shadow:0 2px 6px #20243640}
+.kmap .ctrl{position:absolute;right:12px;top:12px;display:grid;background:white;border-radius:8px;box-shadow:0 1px 4px #20243630}
+.kmap .ctrl i{width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;color:#555}
+.kmap .ctrl i+i{border-top:1px solid #eee}
+.kmap .logo{position:absolute;left:12px;bottom:10px;font-size:11px;font-weight:800;color:#555}
+.map-addr{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:15px;color:#414250}
+.map-addr button{font-size:14px;font-weight:650;color:var(--peach-ink)}
+
+/* 후기 */
+.reviews{display:grid;gap:14px}
+.review{border:1px solid var(--line);border-radius:18px;padding:20px;display:grid;gap:10px}
+.review .who{display:flex;align-items:center;gap:10px;font-size:14px}
+.review .who strong{font-size:15px}
+.review .who span{color:var(--muted)}
+.review .avatar{width:34px;height:34px;font-size:14px}
+.review .avatar.p{background:linear-gradient(135deg,#b69cff,#7454e0)}
+.review .avatar.b{background:linear-gradient(135deg,#7aa2ff,#3d63dd)}
+.review .avatar.g{background:linear-gradient(135deg,#5fd3a5,#159a6c)}
+.review h3{margin:0;font-size:17px;letter-spacing:-.03em}
+.review p{font-size:15px;line-height:1.65;color:#3a3d4c}
+.review .pics{display:flex;gap:8px}
+.review .pics img{width:110px;height:80px;border-radius:10px;object-fit:cover}
+.review .foot{display:flex;gap:16px;color:var(--muted);font-size:13px;font-weight:600}
+.review .foot span{display:flex;align-items:center;gap:4px}
+.review .foot svg{width:15px;height:15px}
+.review .comment{background:var(--soft);border-radius:12px;padding:12px 14px;font-size:14px;color:#414250;display:grid;gap:4px}
+.review .comment b{font-size:13px}
+.more-link{display:block;text-align:center;margin-top:14px;font-weight:680;color:#656978;font-size:15px}
+
+/* 상세 오른쪽 */
+.aside-card{border:1px solid var(--line);border-radius:22px;padding:22px;display:grid;gap:12px;position:sticky;top:20px}
+.aside-card h3{margin:0;font-size:18px}
+.aside-card .row img{width:84px;height:64px}
+.aside-card .row{grid-template-columns:84px minmax(0,1fr)}
+
+/* style.css의 "button span{display:flex}"가 목록 줄을 가로로 펼치지 않게 */
+.row>span{display:block;min-width:0}
+.row .status{display:inline-flex}
+.row .meta{display:flex}
+.map .pin.on{padding:3px 7px;font-size:11px}
+
+/* 비슷한 축제: 추천 이유 */
+.row .reasons{display:flex!important;flex-wrap:wrap;margin-top:6px;gap:4px}
+.row .reason{font-size:11.5px;padding:2px 7px}
+
+/* 축제 둘러보기: 지도 마커 */
+.toggle-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e1e2e8;border-radius:40px;padding:8px 14px;font-size:14px;font-weight:650;color:#555867;background:white}
+.toggle-chip svg{width:16px;height:16px}
+.toggle-chip[aria-pressed=true]{border-color:#ffc2b2;background:#fff4f0;color:#e5442a}
+.toggle-chip[aria-pressed=true] svg{fill:#ff4c4c;stroke:#ff4c4c}
+.marker-block{margin-top:26px;border:1px solid var(--line);border-radius:24px;padding:24px}
+.marker-block .block-head h2{font-size:23px}
+.marker-block .block-head p{font-size:14px;color:var(--muted);margin-top:4px}
+.kmap.big{height:440px}
+.kmap .pinm{position:absolute;display:flex;flex-direction:column;align-items:center;gap:3px;transform:translate(-50%,-100%)}
+.kmap .pinm span{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid white;box-shadow:0 2px 6px #20243640;background:#22b883}
+.kmap .pinm.up span{background:#6587fa}
+.kmap .pinm.saved span{background:var(--red)}
+.kmap .pinm.on span{width:30px;height:30px}
+.kmap .pinm.on em{display:none}  /* 고른 마커는 위에 축제 카드를 띄움 */
+.kmap .pinm em{font-style:normal;font-size:11.5px;font-weight:700;color:#30323f;background:white;border-radius:8px;padding:2px 6px;box-shadow:0 1px 4px #20243626;white-space:nowrap}
+.kmap .pop{position:absolute;width:280px;background:white;border-radius:16px;box-shadow:0 8px 26px #20243633;padding:12px;display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}
+.kmap .pop img{width:72px;height:72px;border-radius:10px;object-fit:cover}
+.kmap .pop .status{font-size:11px;padding:3px 8px;background:#e8f8f1;justify-self:start}
+.kmap .pop strong{display:block;font-size:15px;margin:4px 0 2px}
+.kmap .pop .meta{font-size:12.5px;margin:0}
+.kmap .pop .meta svg{width:12px;height:12px}
+.kmap .pop a{font-size:12.5px;font-weight:700;color:var(--peach-ink);text-decoration:none}
+.map-legend{display:flex;gap:16px;margin-top:12px;font-size:13px;color:var(--muted)}
+.map-legend span{display:inline-flex;align-items:center;gap:6px}
+.map-legend i{width:10px;height:10px;border-radius:50%}
