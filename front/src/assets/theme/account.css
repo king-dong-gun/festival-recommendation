@@ -7,7 +7,7 @@
 .login-btn{background:var(--ink);color:white;padding:11px 20px;border-radius:40px;font-weight:700;font-size:15px}
 .login-btn:hover{background:#000}
 .profile{gap:8px;border:1px solid #e5e6eb;padding:5px 14px 5px 5px;border-radius:40px;font-weight:650;font-size:15px}
-.avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#ff8a5c,#fa552c);color:white;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;flex:none}
+.avatar{width:32px;height:32px;border-radius:50%;color:var(--muted);font-size:14px;display:flex;align-items:center;justify-content:center;flex:none}
 .avatar.lg{width:84px;height:84px;font-size:34px}
 .profile [data-icon=down] svg{width:16px;color:#6b6c79}
 body.subpage header{border-bottom:1px solid #eee;margin-bottom:0!important}

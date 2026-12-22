@@ -1,5 +1,6 @@
 <script setup>
-import { ref } from 'vue'
+import UserAvatar from '../components/UserAvatar.vue'
+import { nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, get, post, errorText, notify } from '../api'
 import { useSession } from '../stores/session'
@@ -28,6 +29,7 @@ const {
     return item
   },
 )
+const input = ref(null)
 const busy = ref(false),
   content = ref(''),
   edit = ref(null),
@@ -69,14 +71,16 @@ async function act(kind, c) {
     busy.value = false
   }
 }
-function focus(c, editing) {
+async function focus(c, editing) {
+  if (busy.value) return
   if (!session.key) return redirectLogin(router)
   reset()
   if (editing) {
     edit.value = c.id
     content.value = c.content
   } else reply.value = c
-  document.querySelector('#comment').focus()
+  await nextTick()
+  input.value?.focus()
 }
 </script>
 <template>
@@ -93,7 +97,7 @@ function focus(c, editing) {
         <section>
           <div class="post-head">
             <span class="cat" :class="p.category">{{
-              p.category === 'review' ? '축제 후기' : '자유'
+              p.category === 'review' ? '축제 후기' : '자유게시판'
             }}</span>
             <h1>{{ p.title }}</h1>
             <div class="meta">{{ p.author.nickname }} · {{ shortDate(p.created_at) }}</div>
@@ -112,33 +116,42 @@ function focus(c, editing) {
             <h2>
               댓글 <em>{{ p.comment_count }}</em>
             </h2>
-            <form class="f cbox" @submit.prevent="act('send')">
-              <div class="box">
-                <div v-if="edit || reply" class="title">
-                  {{ edit ? '댓글 수정' : reply.author.nickname + '님에게 답글'
-                  }}<button type="button" @click="reset">취소</button>
+            <Teleport :disabled="!reply" :to="reply ? '#comment-' + reply.id : 'body'">
+              <form class="f cbox" @submit.prevent="act('send')">
+                <div class="box">
+                  <div v-if="edit || reply" class="title">
+                    {{ edit ? '댓글 수정' : reply.author.nickname + '님에게 답글'
+                    }}<button type="button" :disabled="busy" @click="reset">취소</button>
+                  </div>
+                  <textarea
+                    ref="input"
+                    id="comment"
+                    v-model.trim="content"
+                    maxlength="1000"
+                    required
+                    :placeholder="reply ? '답글을 입력하세요' : '댓글을 입력하세요'"
+                  ></textarea>
+                  <div class="row-end">
+                    <button class="send" :disabled="busy">{{ !session.key ? '로그인' : reply ? '답글 등록' : '등록' }}</button>
+                  </div>
                 </div>
-                <textarea
-                  id="comment"
-                  v-model.trim="content"
-                  maxlength="1000"
-                  required
-                  placeholder="댓글을 입력하세요"
-                ></textarea>
-                <div class="row-end">
-                  <button class="send" :disabled="busy">{{ session.key ? '등록' : '로그인' }}</button>
-                </div>
-              </div>
-            </form>
+              </form>
+            </Teleport>
             <template v-for="root in p.comments" :key="root.id"
-              ><div v-for="c in [root, ...root.replies]" :key="c.id" :class="{ replies: c.parent }">
-                <div class="c-item">
-                  <span class="avatar">{{ c.author?.nickname[0] || '–' }}</span>
+              ><div
+                v-for="c in [root, ...root.replies]"
+                :key="c.id"
+                :id="'comment-' + c.id"
+                :class="{ replies: c.parent }"
+              >
+                <div class="c-item" :class="{ deleted: c.is_deleted }">
+                  <span v-if="c.parent" class="visually-hidden">답글</span>
+                  <UserAvatar :src="c.author?.profile_image" />
                   <div class="c-body">
                     <div class="c-who">{{ c.author?.nickname }} · {{ shortDate(c.created_at) }}</div>
                     <p>{{ c.content }}</p>
                     <div class="c-tools" v-if="!c.is_deleted">
-                      <button @click="focus(c, false)">답글</button
+                      <button v-if="!c.parent && reply?.id !== c.id" @click="focus(c, false)">답글</button
                       ><template v-if="c.is_mine"
                         ><button @click="focus(c, true)">수정</button
                         ><button class="del" @click="act('delete', c)">삭제</button></template
