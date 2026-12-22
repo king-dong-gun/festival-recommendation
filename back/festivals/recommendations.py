@@ -5,14 +5,14 @@
 2) 점수
      선호 지역 일치                         +3
      선호 테마 겹침 (태그 하나당)           +2
-     찜·후기한 축제의 지역 (1개당 +1)       최대 +4
-     찜·후기한 축제의 테마 (태그별 1개당 +1) 태그 하나당 최대 +3
+     찜·후기한 축제의 지역 (1개당 +1)       최대 +2
+     찜·후기한 축제의 테마 (태그별 1개당 +1) 태그 하나당 최대 +2
      → 테마는 가장 잘 맞는 태그 1개만 더한다 (태그가 많이 붙은 다른 지역 축제가 선호 지역을 이기지 않도록)
      진행 중 또는 7일 안에 시작             +2
      30일 안에 시작                         +1
      60일 넘게 하는 상설 행사               -1   (상위를 독차지하지 않도록)
-   저장한 선호는 처음 고른 취향, 찜·후기는 실제 관심이다. 같은 지역·테마를 여러 번 찜하면
-   저장한 선호보다 커질 수 있고, 상한이 있어서 한 지역으로만 채워지지는 않는다.
+   저장한 선호가 중심이고 찜·후기는 보조 점수다. 찜 점수의 상한을 선호 점수 이하로 두어
+   많이 찜한 다른 지역·테마가 저장한 선호를 넘어서지 않게 한다.
 3) 점수 높은 순 → 갈 수 있는 날(진행 중이면 오늘)이 빠른 순 → 기간이 짧은 순
 4) 이미 찜했거나 후기를 쓴 축제는 추천에서 뺀다 (같은 축제의 다른 해 개최분 포함)
 5) 결과가 부족하면 '매년 이맘때' 축제로 보충
@@ -33,8 +33,8 @@ from .models import Festival
 
 REGION_SCORE = 3
 TAG_SCORE = 2
-ACTIVITY_REGION_MAX = 4   # 찜·후기한 축제의 지역: 1개당 +1, 최대
-ACTIVITY_TAG_MAX = 3      # 찜·후기한 축제의 테마: 태그별 1개당 +1, 최대
+ACTIVITY_REGION_MAX = 2   # 찜·후기한 축제의 지역: 1개당 +1, 최대 (선호 지역 +3 보다 작게)
+ACTIVITY_TAG_MAX = 2      # 찜·후기한 축제의 테마: 태그별 1개당 +1, 최대 (선호 테마 +2 이하)
 MAX_TAG_MATCHES = 1       # 테마 점수는 가장 잘 맞는 태그 몇 개까지만 더할지
 SOON_SCORE = 2        # 진행 중 또는 SOON_DAYS 안에 시작
 NEAR_SCORE = 1        # NEAR_DAYS 안에 시작
@@ -103,6 +103,8 @@ def _base_title(title):
 
 
 def _preference_score(festival, pref):
+    # from_activity: 저장한 선호에 없는 지역·테마가 찜·후기 덕분에 맞았을 때만 True.
+    # 선호로 이미 맞은 축제에 찜 점수가 더해진 경우는 '내 찜·후기와 비슷해요'를 붙이지 않는다.
     score, reasons, from_activity = 0, [], False
     region = festival.region
     region_score = REGION_SCORE if region in pref.regions else 0
@@ -110,18 +112,18 @@ def _preference_score(festival, pref):
     if region_score or activity:
         score += region_score + activity
         reasons.append(region)
-        from_activity = from_activity or bool(activity)
+        from_activity = from_activity or not region_score
     matches = []
     for tag in festival.tags.all():  # prefetch_related('tags') 전제
         tag_score = TAG_SCORE if tag.id in pref.tag_ids else 0
         activity = min(pref.tag_counts[tag.id], ACTIVITY_TAG_MAX)
         if tag_score or activity:
-            matches.append((tag_score + activity, bool(activity), tag.name))
+            matches.append((tag_score + activity, not tag_score, tag.name))
     matches.sort(key=lambda m: -m[0])  # 안정 정렬: 같은 점수는 태그 순서 유지
-    for tag_score, activity, name in matches[:MAX_TAG_MATCHES]:
+    for tag_score, activity_only, name in matches[:MAX_TAG_MATCHES]:
         score += tag_score
         reasons.append(f'#{name}')
-        from_activity = from_activity or activity
+        from_activity = from_activity or activity_only
     if from_activity:
         reasons.append(ACTIVITY_REASON)
     return score, reasons

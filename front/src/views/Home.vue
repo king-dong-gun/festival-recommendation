@@ -1,4 +1,5 @@
 <script setup>
+import { onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import SearchBar from '../components/SearchBar.vue'
 import Themes from '../components/Themes.vue'
@@ -13,7 +14,7 @@ const { result, loading, error, reload } = useData(
     const [now, soon, picks] = await Promise.all([
       allFestivals({ status: 'ongoing' }, signal),
       get('festivals/', { status: 'upcoming', page_size: 4 }, signal),
-      get('recommendations/', { limit: 4 }, signal),
+      get('recommendations/', { limit: 12 }, signal),
     ])
     // 상설 행사보다 최근 시작한 축제를 먼저 보여 준다.
     now.sort((a, b) => b.start_date.localeCompare(a.start_date))
@@ -25,11 +26,38 @@ const { result, loading, error, reload } = useData(
     const rec = {
       title: picks.mode === 'personalized' ? '내 취향에 맞는 축제' : '지금 인기 있는 축제',
       items: picks.results,
+      slide: true, // 4개씩 보여 주고 옆으로 넘김
     }
     list.unshift(rec)
     return list
   },
 )
+// 추천 카드 줄: 한 화면(4개)씩 옆으로 넘기고, 끝에 닿으면 처음으로 돌아간다.
+// 4초마다 자동으로 넘어가며, 마우스를 올리거나 탭이 가려져 있으면 멈춘다.
+const AUTO_MS = 4000
+let track = null,
+  timer = 0,
+  paused = false
+function slide(direction) {
+  if (!track) return
+  const max = track.scrollWidth - track.clientWidth
+  let left = track.scrollLeft + direction * track.clientWidth
+  if (direction > 0 && track.scrollLeft >= max - 5) left = 0
+  else if (direction < 0 && track.scrollLeft <= 5) left = max
+  track.scrollTo({ left, behavior: 'smooth' })
+}
+function startAuto() {
+  clearInterval(timer)
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  timer = setInterval(() => !paused && !document.hidden && slide(1), AUTO_MS)
+}
+// 버튼으로 넘기면 타이머를 다시 시작해 바로 또 넘어가지 않게 한다.
+function move(direction) {
+  slide(direction)
+  startAuto()
+}
+onMounted(startAuto)
+onBeforeUnmount(() => clearInterval(timer))
 </script>
 <template>
   <main>
@@ -68,7 +96,25 @@ const { result, loading, error, reload } = useData(
               session.user ? '취향 설정' : '로그인하고 맞춤 추천 받기'
             }}</RouterLink>
           </div>
-          <div v-if="group.items.length" class="grid4">
+          <div
+            v-if="group.slide && group.items.length"
+            class="slider-wrap"
+            @mouseenter="paused = true"
+            @mouseleave="paused = false"
+            @focusin="paused = true"
+            @focusout="paused = false"
+          >
+            <button class="slider-btn prev" aria-label="이전 추천" @click="move(-1)">
+              <Icon name="left" />
+            </button>
+            <div :ref="(el) => (track = el)" class="slider">
+              <FestivalCard v-for="f in group.items" :key="f.id" :f />
+            </div>
+            <button class="slider-btn next" aria-label="다음 추천" @click="move(1)">
+              <Icon name="right" />
+            </button>
+          </div>
+          <div v-else-if="group.items.length" class="grid4">
             <FestivalCard v-for="f in group.items" :key="f.id" :f />
           </div>
           <p v-else class="empty-box">현재 표시할 축제가 없어요.</p>

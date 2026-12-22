@@ -122,6 +122,18 @@ form.f .primary:hover{background:#e7461f}
 @media(max-width:1080px){.grid4{gap:25px 15px}}
 @media(max-width:850px){.grid4{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:740px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 12px}}
+/* 홈 추천: 한 줄에 4개(화면에 따라 3·2개)씩 보여 주고 옆으로 넘긴다 */
+.slider-wrap{position:relative}
+.slider{--n:4;--gap:22px;display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - var(--gap) * (var(--n) - 1)) / var(--n));gap:var(--gap);overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:6px}
+.slider::-webkit-scrollbar{display:none}
+.slider>*{scroll-snap-align:start}
+.slider-btn{position:absolute;top:34%;z-index:2;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff;color:var(--ink);box-shadow:0 6px 18px rgba(20,22,40,.16)}
+.slider-btn:hover{color:var(--red)}
+.slider-btn svg{width:20px;height:20px}
+.slider-btn.prev{left:-22px}.slider-btn.next{right:-22px}
+@media(max-width:1080px){.slider{--gap:15px}}
+@media(max-width:850px){.slider{--n:3}}
+@media(max-width:740px){.slider{--n:2;--gap:12px}.slider-btn{display:none}}
 
 /* style.css의 검색 버튼 규칙(form button: 156px, 빨간 배경)이 폼 안 칩에 번지지 않게 */
 form.f button:not(.primary){width:auto;height:auto;gap:6px;grid-column:auto;grid-row:auto;justify-self:auto;position:static}

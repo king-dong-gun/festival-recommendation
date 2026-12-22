@@ -44,6 +44,14 @@ const art = {
     '<g stroke="#5ba8ef" stroke-width="3.8" stroke-linecap="round" fill="none">' +
     petals(6, '<path d="M24 3v21m-6-17 6 6 6-6"/>') +
     '</g><circle cx="24" cy="24" r="4" fill="#b3ebff"/>',
+  '문화·예술':
+    '<path fill="#ffc94a" d="M24 4C11 4 2 13 2 24s9 20 20 20c4 0 5-3 3-6s0-6 4-6h7c6 0 10-4 10-9C46 12 36 4 24 4Z"/>' +
+    '<circle cx="13" cy="22" r="4" fill="#ff5a3c"/><circle cx="19" cy="12" r="4" fill="#4fa8f0"/>' +
+    '<circle cx="31" cy="12" r="4" fill="#54b986"/><circle cx="38" cy="21" r="3.5" fill="#8357de"/>',
+  '레저·스포츠':
+    '<path fill="#54b986" d="M1 44 18 15l9 14 6-9 14 24Z"/><path fill="#2f9468" d="m18 15 9 14-5 7-4-9-7 5Z"/>' +
+    '<path fill="#fff" d="m18 15 4 7-4-2-4 2Z"/><path stroke="#5a5d6b" stroke-width="2.4" d="M33 20V4"/>' +
+    '<path fill="#ff5a3c" d="M34 4h11l-3 4 3 4H34Z"/>',
 }
 function icon(name) {
   const shape = lines[name]
