@@ -31,6 +31,30 @@ form:where(#search) label{position:relative;flex:1;height:36px;gap:12px;padding:
 form:where(#search) label+label{border-left:1px solid #e6e5e4}
 form:where(#search) label [data-icon]:first-child{color:var(--red)}
 form:where(#search) label [data-icon=down]{margin-left:auto;pointer-events:none}
+/* 지역·축제 월 선택: 버튼 + 격자 팝오버 (SearchBar.vue) */
+form:where(#search) .field{position:relative;flex:1;height:36px;min-width:0}
+form:where(#search) .field+.field,form:where(#search) .field+label{border-left:1px solid #e6e5e4}
+form:where(#search) .field .field-btn{width:100%;height:100%;padding:0 28px;gap:12px;background:none;color:inherit;font-size:18px;font-weight:650;border-radius:0;grid-column:auto;grid-row:auto;justify-self:stretch}
+form:where(#search) .field .field-btn:hover{background:none}
+form:where(#search) .field-btn .field-text{display:block;flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+form:where(#search) .field-btn [data-icon]:first-child{color:var(--red)}
+.pick-pop{position:absolute;top:calc(100% + 26px);left:12px;z-index:30;width:316px;padding:18px;background:#fff;border-radius:20px;box-shadow:0 14px 40px #20243626,0 2px 8px #2024360d;display:grid;gap:14px}
+.pick-title{font-size:17px}
+form:where(#search) .pick-pop button{width:auto;height:auto;background:none;color:var(--ink);font-size:15px;font-weight:600;border-radius:12px;gap:0;justify-content:center;grid-column:auto;grid-row:auto;justify-self:stretch}
+.month-head{display:flex;align-items:center;justify-content:space-between}
+.month-head strong{font-size:17px}
+form:where(#search) .month-head button{width:36px;height:36px;border-radius:50%}
+form:where(#search) .month-head button:hover:not(:disabled){background:#f4f4f6}
+.month-quick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+form:where(#search) .month-quick button{height:34px;padding:0 6px;border:1px solid #e6e5e4;border-radius:17px;font-size:13.5px}
+.pick-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+form:where(#search) .pick-grid button{height:44px;position:relative}
+form:where(#search) .region-grid button{height:40px}
+form:where(#search) .pick-pop button:hover:not(:disabled):not(.on){background:#fff1ec;color:var(--red)}
+form:where(#search) .pick-grid button.now:after{content:'';position:absolute;bottom:7px;width:4px;height:4px;border-radius:50%;background:var(--red)}
+form:where(#search) .pick-pop button.on{background:var(--red);border-color:var(--red);color:#fff}
+form:where(#search) .pick-pop button.on:after{background:#fff}
+form:where(#search) .pick-pop button:disabled{color:#c4c5cc;cursor:default;opacity:.6}
 [data-icon=down] svg{width:18px;color:#6b6c79}
 select{appearance:none;position:absolute;inset:0;width:100%;padding-left:62px}
 .keyword{flex:1.28}
@@ -88,7 +112,7 @@ dialog .heart{right:24px;top:22px;background:#f1f2f5;color:#434453}
 dialog a{color:#dd4515;font-weight:650;text-decoration:none}
 body:has(dialog[open]){overflow:hidden}
 @media(max-width:1080px){
-  .wrap{width:92%}form:where(#search){width:100%}form:where(#search) label{padding:0 14px;font-size:16px}select{padding-left:46px}input{font-size:15px}form:where(#search) button{width:125px}
+  .wrap{width:92%}form:where(#search){width:100%}form:where(#search) label{padding:0 14px;font-size:16px}form:where(#search) .field .field-btn{padding:0 14px;font-size:16px}select{padding-left:46px}input{font-size:15px}form:where(#search) button{width:125px}
   #themes{padding:0}#cards{gap:25px 15px}.card strong{font-size:18px}.meta{font-size:14px}
 }
 @media(max-width:850px){
@@ -105,7 +129,7 @@ body:has(dialog[open]){overflow:hidden}
   .hero .wrap{justify-content:start;padding:32px 0 0}
   h1{font-size:clamp(30px,7.8vw,40px)}.hero p{display:none}
   form:where(#search){display:grid;grid-template-columns:1fr 1fr;gap:12px 0;margin-top:-46px;height:auto;padding:14px;border-radius:18px}
-  form:where(#search) label{padding:0 6px;gap:6px;height:30px;font-size:14px}form:where(#search) label+label{padding-left:12px}
+  form:where(#search) label{padding:0 6px;gap:6px;height:30px;font-size:14px}form:where(#search) label+label{padding-left:12px}form:where(#search) .field .field-btn{padding:0 6px;gap:6px;font-size:14px}form:where(#search) .field+.field .field-btn{padding-left:12px}form:where(#search) .field{height:30px}.pick-pop{left:-14px;top:calc(100% + 12px);width:296px}form:where(#search) .field+.field .pick-pop{left:auto;right:-14px}
   form:where(#search) label svg{width:17px}select{padding-left:28px}#month{padding-left:34px}
   [data-icon=down] svg{width:15px}form:where(#search) label.keyword{border:none;grid-column:1/-1;grid-row:2;padding:0 54px 0 12px;background:#f7f7f9;border-radius:12px;height:44px}
   form:where(#search) button{grid-column:2;grid-row:2;position:relative;justify-self:end;width:46px;font-size:0;gap:0;border-radius:12px}
