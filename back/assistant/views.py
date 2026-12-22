@@ -1,0 +1,70 @@
+import logging
+
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
+from rest_framework.views import APIView
+
+from festivals.models import REGIONS, Tag
+from festivals.serializers import bookmark_context
+
+from . import llm, search
+from .serializers import AssistantFestivalSerializer, AssistantRequestSerializer
+
+logger = logging.getLogger(__name__)
+
+
+class ReuseFreeMixin:
+    """위치를 붙여 다시 묻는 요청(reuse)은 LLM 을 부르지 않으므로 횟수에 넣지 않는다."""
+
+    def allow_request(self, request, view):
+        if request.data.get('reuse') is True:
+            return True
+        return super().allow_request(request, view)
+
+
+class AssistantAnonThrottle(ReuseFreeMixin, AnonRateThrottle):
+    scope = 'assistant_anon'
+
+
+class AssistantUserThrottle(ReuseFreeMixin, UserRateThrottle):
+    scope = 'assistant_user'
+
+
+class AssistantView(APIView):
+    """
+    POST /api/assistant/  축제 도우미 (비로그인도 사용 가능)
+        요청 { message: 질문(200자까지), filters: 직전 답의 filters 또는 null, location: {lat, lng} 또는 null }
+        응답 { reply, chips[], festivals[], notes[], suggestions[], filters{} }
+             가까운 순인데 location 이 없으면 need_location: true
+             → 프론트가 위치를 받아 { message, filters: 그 답의 filters, location, reuse: true } 로 다시 요청 (LLM 생략)
+        위치는 거리 계산에만 쓰고 LLM 에 보내거나 저장하지 않는다.
+        LLM 은 문장에서 검색 조건만 뽑고, 축제는 우리 DB 에서 찾는다. 대화 내용은 저장하지 않는다.
+        429 요청이 너무 많음 (비로그인 분당 5번, 회원 분당 15번) / 503 LLM 호출 실패
+    """
+
+    throttle_classes = [AssistantAnonThrottle, AssistantUserThrottle]
+
+    def post(self, request):
+        serializer = AssistantRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        message = serializer.validated_data['message']
+        tag_names = list(Tag.objects.values_list('name', flat=True))
+        previous = search.clean(serializer.validated_data.get('filters'), set(tag_names))
+        today = timezone.localdate()
+        if serializer.validated_data['reuse']:
+            raw = {**previous.to_json(), 'intent': 'search'}
+        else:
+            try:
+                raw = llm.extract(message, previous.to_json(), REGIONS, tag_names, today)
+            except llm.LLMError as error:
+                logger.warning('축제 도우미 LLM 호출 실패: %s', error)
+                return Response({'detail': '도우미가 잠시 답할 수 없어요. 조금 뒤에 다시 물어봐 주세요.'},
+                                status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        location = serializer.validated_data.get('location')
+        location = (location['lat'], location['lng']) if location else None
+        result = search.answer(raw, previous, request.user, today, location)
+        result['festivals'] = AssistantFestivalSerializer(
+            result['festivals'], many=True, context=bookmark_context(request)).data
+        return Response(result)

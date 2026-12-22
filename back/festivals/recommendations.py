@@ -76,23 +76,34 @@ class Preference:
 
 def build_preference(user):
     """로그인 회원의 추천 기준: 저장한 선호 + 찜한 축제 + 후기를 쓴 축제."""
-    from community.models import Post  # community 가 festivals 를 참조하므로 여기서 가져온다
-
     pref = Preference(
         regions=list(user.preferred_regions or []),
         tag_ids=set(user.preferred_tags.values_list('id', flat=True)),
     )
-    bookmarked = set(user.bookmarks.values_list('festival_id', flat=True))
-    reviewed = set(Post.objects.filter(author=user, category=Post.REVIEW, festival__isnull=False)
-                   .values_list('festival_id', flat=True))
-    for festival in Festival.objects.filter(pk__in=bookmarked | reviewed).prefetch_related('tags'):
+    add_activity(pref, bookmarked_ids(user) | reviewed_ids(user))
+    return pref
+
+
+def bookmarked_ids(user):
+    return set(user.bookmarks.values_list('festival_id', flat=True))
+
+
+def reviewed_ids(user):
+    from community.models import Post  # community 가 festivals 를 참조하므로 여기서 가져온다
+
+    return set(Post.objects.filter(author=user, category=Post.REVIEW, festival__isnull=False)
+               .values_list('festival_id', flat=True))
+
+
+def add_activity(pref, festival_ids):
+    """찜·후기한 축제들의 지역·테마를 관심으로 더하고, 그 축제들은 추천에서 빼도록 기록한다."""
+    for festival in Festival.objects.filter(pk__in=festival_ids).prefetch_related('tags'):
         pref.seen_ids.add(festival.pk)
         pref.seen_titles.add(_base_title(festival.title))
         pref.region_counts[festival.region] += 1
         for tag in festival.tags.all():
             pref.tag_counts[tag.id] += 1
             pref.tag_names[tag.id] = tag.name
-    return pref
 
 
 def _base_title(title):
