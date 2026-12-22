@@ -134,8 +134,7 @@ nav button,
   padding-right: 4px;
 }
 .side-items article + article,
-.aside-card article + article,
-.permanent article {
+.aside-card article + article {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   margin-top: 10px;
@@ -185,9 +184,69 @@ select.sort {
 .permanent {
   margin-top: 18px;
 }
+.permanent .side-items {
+  max-height: min(400px, 50dvh);
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
 .permanent summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--soft);
+  list-style: none;
   cursor: pointer;
-  font-weight: 650;
+}
+.permanent summary::-webkit-details-marker {
+  display: none;
+}
+.permanent summary:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+.permanent-copy {
+  display: grid;
+  gap: 4px;
+}
+.permanent-copy strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 750;
+}
+.permanent-copy strong span {
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--peach);
+  color: var(--peach-ink);
+  font-size: 13px;
+}
+.permanent-copy small {
+  color: var(--muted);
+  font-size: 13px;
+  word-break: keep-all;
+}
+.permanent [data-icon="calendar"],
+.permanent summary:hover [data-icon="down"] {
+  color: var(--red);
+}
+.permanent [data-icon="down"] {
+  margin-left: auto;
+  display: flex;
+  color: var(--muted);
+}
+.permanent[open] [data-icon="down"] {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .permanent [data-icon="down"] {
+    transition: transform 180ms ease;
+  }
 }
 .info-list div {
   grid-template-columns: 76px 1fr;
@@ -403,10 +462,24 @@ form.f .err:empty {
   .page-head p {
     font-size: 14px;
   }
-  .filter-bar,
-  .explore-filters {
+  .filter-bar {
     flex-wrap: wrap;
     gap: 12px;
+  }
+  .explore-filters > div:first-child {
+    width: 100%;
+    justify-content: center;
+  }
+  .explore-filters {
+    gap: 8px;
+    justify-content: center;
+  }
+  .explore-filters .sort [data-icon]:first-child {
+    display: none;
+  }
+  .explore-filters .toggle-chip {
+    font-size: 13px;
+    padding: 8px 10px;
   }
   .filter-bar h2 {
     font-size: 20px;
