@@ -95,7 +95,6 @@ body[data-view=search] #themes{margin:30px 0 34px}
 .info-list dt{color:var(--muted);font-weight:600}
 .info-list dd{margin:0;font-weight:560}
 .info-list dd.pre{white-space:pre-line}
-.info-list dd .reason{display:inline-block;margin-right:6px;vertical-align:1px}
 .info-list dd a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .detail-actions{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px}
 .detail-actions button{height:52px;border-radius:14px;font-weight:720;font-size:16px;padding:0 18px}
