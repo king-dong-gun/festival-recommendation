@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -148,6 +149,27 @@ GMS_KEY = os.getenv('GMS_KEY', '')
 GMS_URL = os.getenv('GMS_URL', 'https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions')
 GMS_MODEL = os.getenv('GMS_MODEL', 'gpt-5.6-sol')
 GMS_TIMEOUT = 20  # 초
+
+# 축제 도우미 주변 정보: 카카오 로컬(역·주차장·음식점·카페·숙소) + 국토교통부 TAGO 버스정류소정보(버스)
+KAKAO_REST_KEY = os.getenv('KAKAO_REST_KEY', '')
+TAGO_API_KEY = os.getenv('TAGO_API_KEY', '') or TOUR_API_KEY  # 공공데이터포털 키는 TourAPI 와 같다
+NEARBY_TIMEOUT = 5  # 초 (카카오)
+TAGO_TIMEOUT = 8    # 초 (TAGO 는 한 번에 2~5초 걸린다)
+# ODsay 대중교통 길찾기 (전국 버스·지하철·환승·시간, 시외는 열차·고속버스). 있으면 TAGO 보다 먼저 쓴다.
+# lab.odsay.com 에서 Server 플랫폼으로 발급, 요청 보내는 PC(서버)의 공인 IP 를 등록해야 한다.
+ODSAY_API_KEY = os.getenv('ODSAY_API_KEY', '').strip()
+
+# 캐시: default 는 요청 횟수 제한용(메모리), nearby 는 주변 정보(정류장·노선·장소)를 파일에 저장해
+# 서버를 다시 켜도 남게 한다 (TAGO 가 느려서). 테스트 중에는 실제 파일을 건드리지 않게 메모리를 쓴다.
+TESTING = 'test' in sys.argv
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'nearby': (
+        {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'nearby-test'} if TESTING else
+        {'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+         'LOCATION': BASE_DIR / '.cache' / 'nearby', 'OPTIONS': {'MAX_ENTRIES': 20000}}
+    ),
+}
 
 
 # ===== 회원 / 인증 =====
