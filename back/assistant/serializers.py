@@ -35,7 +35,10 @@ class AssistantFestivalSerializer(FestivalListSerializer):
     """도우미 결과 카드: 목록 항목 + 주소·운영 시간·지도 좌표(길찾기)·추천 이유."""
 
     reasons = serializers.ListField(child=serializers.CharField(), read_only=True)
+    summary = serializers.CharField(read_only=True)  # 한 줄 설명
+    reason = serializers.CharField(read_only=True)   # 추천 이유 한 문장
 
     class Meta(FestivalListSerializer.Meta):
         model = Festival
-        fields = FestivalListSerializer.Meta.fields + ('address', 'play_time', 'map_x', 'map_y', 'reasons')
+        fields = FestivalListSerializer.Meta.fields + (
+            'address', 'play_time', 'map_x', 'map_y', 'reasons', 'summary', 'reason')

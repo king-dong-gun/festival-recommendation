@@ -2,7 +2,7 @@
 축제 도우미: LLM 이 뽑은 조건을 검증하고, 우리 DB 에서 축제를 찾아 답을 만든다.
 
 1) clean(): LLM 응답·직전 조건을 허용된 값만 남긴다 (지역·테마는 목록에 있는 것만, 날짜는 형식 검사)
-2) 검색: 조건으로 거르고 정렬해 최대 6개
+2) 검색: 조건으로 거르고 정렬해 기본 3개 (몇 개를 말했으면 그 개수, 최대 6개)
      sort  default 진행 중·가까운 날짜 순 (60일 넘는 상설 행사는 뒤로)
            popular 찜 많은 순 / soon 시작일 순 / reviews 후기 많은 순
            distance 내 위치에서 가까운 순 (위치는 프론트가 브라우저에서 받아 보내고, LLM 에는 보내지 않는다)
@@ -11,19 +11,29 @@
 3) 결과가 없으면 조건을 하나씩 풀어서 다시 찾는다
      날짜를 말했으면 같은 조건으로 작년 같은 시기 → 테마 → 키워드 → 무료 → 지역 순으로 뺀다
 4) 답 문장·안내·이어서 물어볼 말은 템플릿으로 만든다 (LLM 이 축제 정보를 지어내지 않게)
+5) 축제마다 한 줄 설명(summary)·추천 이유(reason)는 views 가 llm.describe() 로 받아 덮어쓴다.
+   여기서는 LLM 이 실패해도 보여 줄 기본 문장(소개 첫 문장, 맞은 조건)을 붙여 둔다.
+6) 주변 정보(nearby): "○○축제 근처 밥집", "첫 번째 축제 가는 방법"
+   축제 하나를 정하고(이름 → 직전 목록 순서 → 직전 첫 축제) nearby 모듈(카카오·TAGO)로 sections 를 만든다.
+   filters.shown 에 직전에 보여 준 축제 id 를 담아 두어 "거기", "2번"을 알아듣는다 (LLM 에는 보내지 않는다).
 """
+import re
 
 import calendar
 import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.db.models import Count, Q
 
 from festivals import recommendations
 from festivals.models import REGIONS, Festival, Tag
 
-LIMIT = 6
+from . import nearby as around
+
+DEFAULT_COUNT = 3
+MAX_COUNT = 6
 MAX_TAGS = 2
 MAX_KEYWORD = 30
 MAX_LABEL = 12
@@ -48,12 +58,38 @@ STOPWORDS = {'축제', '행사', '페스티벌', '축제들'}
 GREETING = '안녕하세요! 지역, 날짜, 분위기를 말해 주시면 축제어때에 있는 축제 중에서 골라 드릴게요.'
 UNSUPPORTED = "저는 축제 찾기만 도와드릴 수 있어요. '이번 주말 서울 축제'처럼 물어봐 주세요."
 EXAMPLES = ['이번 주말에 갈 만한 무료 축제', '부산 야경 축제 추천해줘', '아이랑 갈 만한 체험 축제']
-NOTE_TRANSIT = '교통편과 주차는 카드의 길찾기에서 출발지를 넣으면 볼 수 있어요.'
 NOTE_PLAN = '여행 일정은 아직 짜 드리기 어려워요. 자세히 보기에서 시간과 장소를 확인해 주세요.'
 NOTE_PARTIAL = '일부 유료로 표시된 축제는 체험·공연 일부에 요금이 있어요.'
 NOTE_UNKNOWN = '요금 정보가 없는 축제는 공연·체험마다 요금이 다를 수 있어요. 자세히 보기에서 확인해 주세요.'
 NOTE_DISTANCE = '거리는 내 위치에서 축제장까지의 직선거리예요.'
 NEED_LOCATION = '내 위치를 알려 주시면 가까운 순으로 찾아 드릴게요.'
+NOTE_MAX_COUNT = f'한 번에 {MAX_COUNT}개까지 보여 드려요.'
+FEE_TEXT = {'free': '무료', 'partial': '일부 유료', 'paid': '유료', 'unknown': '요금 정보 없음'}
+MAX_OVERVIEW = 500
+MAX_PROGRAM = 200
+NEARBY = {  # 종류: (제목·이어서 물어볼 말, 답 끝말)
+    'transit': ('가는 방법', '가는 방법이에요.'),
+    'food': ('주변 음식점', '주변 음식점이에요.'),
+    'cafe': ('주변 카페', '주변 카페예요.'),
+    'stay': ('주변 숙소', '주변 숙소예요.'),
+}
+ASK_FESTIVAL = "어느 축제 주변을 찾을까요? '화천산천어축제 근처 음식점'처럼 축제 이름을 같이 말해 주세요."
+NO_COORDS = '이 축제는 위치 정보가 없어서 주변을 찾을 수 없어요. 자세히 보기에서 장소를 확인해 주세요.'
+NOTE_PLACES = '별점과 후기는 카카오맵에서 확인해 주세요. 음식점·카페·숙소는 축제장에서 가까운 순이에요.'
+NOTE_TRANSIT_DATA = ('버스는 국토교통부 버스 정보, 지하철·주차장은 카카오맵 기준이에요. '
+                     '갈아타는 경로와 걸리는 시간은 길찾기에서 확인해 주세요.')
+# 국토교통부 TAGO 에 버스 데이터가 없거나(서울·인천 정류장 0개) 노선이 거의 비어 있는(부산) 지역은
+# 버스 조회(한 번에 3~5초)를 건너뛰고 지하철로 안내한다 (2026-12-23 지역별 점검)
+NO_BUS_REGIONS = {'서울', '부산', '인천'}
+NOTE_SUBWAY_ONLY = ('이 지역은 버스 노선 정보가 없어서 지하철로 안내해요. '
+                    '버스와 갈아타는 경로는 길찾기에서 확인해 주세요.')
+SUBWAY_SHOW = 3  # 가까운 지하철역 칸에 보여 줄 수
+NOTE_ODSAY = ('대중교통 경로는 ODsay, 지하철역·주차장은 카카오맵 기준이에요. '
+              '배차 간격과 막차 시간은 길찾기에서 확인해 주세요.')
+NOTE_KAKAO_TRANSIT = '지하철역·주차장은 카카오맵 기준이에요. 갈아타는 경로는 길찾기에서 확인해 주세요.'
+NOTE_ASK_ORIGIN = "'서울역에서 ○○축제 가는 방법'처럼 출발지를 같이 말하면 환승과 걸리는 시간까지 알려 드려요."
+NOTE_NO_KAKAO = '주변 정보를 불러오지 못했어요. 잠시 뒤에 다시 물어봐 주세요.'
+MAX_NAME = 40
 NOTE_LAST_YEAR = '이 시기 일정이 아직 올라오지 않아 작년 같은 시기에 열린 축제를 보여 드려요. 올해 날짜는 바뀔 수 있어요.'
 
 
@@ -65,10 +101,12 @@ class Conditions:
     date_label: str = None
     tags: list = field(default_factory=list)
     keyword: str = None
+    count: int = None  # 보여 줄 개수 (말하지 않았으면 None → DEFAULT_COUNT)
     fee: str = None  # free / partial / paid / None
     sort: str = 'default'
     basis: str = None
     location: tuple = None  # (위도, 경도) 가까운 순 정렬용, filters(→ LLM)에는 넣지 않는다
+    shown: list = field(default_factory=list)  # 직전에 보여 준 축제 id ("거기", "2번"), LLM 에는 보내지 않는다
 
     def to_json(self):
         return {
@@ -78,10 +116,18 @@ class Conditions:
             'date_label': self.date_label,
             'tags': self.tags,
             'keyword': self.keyword,
+            'count': self.count,
             'fee': self.fee,
             'sort': self.sort,
             'basis': self.basis,
+            'shown': self.shown,
         }
+
+    def for_llm(self):
+        """LLM 에 보내는 직전 조건 (축제 id 는 빼고)."""
+        data = self.to_json()
+        data.pop('shown')
+        return data
 
     def chips(self):
         chips = list(self.regions)
@@ -130,6 +176,12 @@ def _names(value, allowed, limit=None):
     return names[:limit] if limit else names
 
 
+def _count(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return min(value, MAX_COUNT)
+
+
 def clean(raw, tag_names):
     """LLM 응답이나 프론트가 보낸 직전 조건 → 허용된 값만 남긴 Conditions."""
     if not isinstance(raw, dict):
@@ -152,9 +204,12 @@ def clean(raw, tag_names):
         date_label=_text(raw.get('date_label'), MAX_LABEL) if start else None,
         tags=_names(raw.get('tags'), tag_names, MAX_TAGS),
         keyword=_text(raw.get('keyword'), MAX_KEYWORD),
+        count=_count(raw.get('count')),
         fee=raw.get('fee') if raw.get('fee') in FEES else ('free' if raw.get('free') is True else None),
         sort=sort,
         basis=basis,
+        shown=[i for i in raw.get('shown') or [] if isinstance(i, int) and not isinstance(i, bool)][:MAX_COUNT]
+        if isinstance(raw.get('shown'), list) else [],
     )
 
 
@@ -251,8 +306,8 @@ def _rank(festivals, cond, pref, today):
     return ranked
 
 
-def _pick(ranked, pref):
-    """같은 축제(연도·회차만 다른 것)는 하나만, 찜·후기 기준이면 이미 본 축제는 빼고 최대 LIMIT 개."""
+def _pick(ranked, pref, limit):
+    """같은 축제(연도·회차만 다른 것)는 하나만, 찜·후기 기준이면 이미 본 축제는 빼고 최대 limit 개."""
     seen_ids = set(pref.seen_ids) if pref else set()
     seen_titles = set(pref.seen_titles) if pref else set()
     results = []
@@ -262,7 +317,7 @@ def _pick(ranked, pref):
             continue
         seen_titles.add(key)
         results.append(festival)
-        if len(results) == LIMIT:
+        if len(results) == limit:
             break
     return results
 
@@ -273,7 +328,7 @@ def _search(cond, pref, today, start, end):
         queryset = queryset.annotate(saves=Count('bookmarks', distinct=True))
     elif pref is None and cond.sort == 'reviews':
         queryset = queryset.annotate(reviews=Count('posts', filter=Q(posts__category='review'), distinct=True))
-    return _pick(_rank(queryset, cond, pref, today), pref)
+    return _pick(_rank(queryset, cond, pref, today), pref, cond.count or DEFAULT_COUNT)
 
 
 def _relaxations(cond):
@@ -327,6 +382,40 @@ def basis_preference(user, basis):
 
 # ---------- 답 만들기 ----------
 
+def _first_sentence(text, limit=60):
+    """소개글 첫 문장 (너무 길면 자르고 …)."""
+    text = ' '.join((text or '').split())
+    if not text:
+        return None
+    match = re.match(r'.+?(?:다\.|요\.|[.!?])(?=\s|$)', text)
+    sentence = match.group(0) if match else text
+    return sentence if len(sentence) <= limit else sentence[:limit - 1].rstrip() + '…'
+
+
+def fallback_lines(festival, cond):
+    """LLM 설명이 없을 때 쓰는 한 줄 설명·추천 이유."""
+    summary = _first_sentence(festival.overview) or f'{festival.event_place or festival.region}에서 열리는 축제예요.'
+    matched = [c for c in cond.chips() if c != SORTS.get(cond.sort)] + list(festival.reasons)
+    reason = f"{', '.join(matched)} 조건에 맞아요." if matched else '지금 갈 수 있는 축제예요.'
+    return summary, reason
+
+
+def describe_input(festivals, cond):
+    """llm.describe() 에 보낼 공개 축제 정보 (회원 정보·위치는 넣지 않는다)."""
+    chips = [c for c in cond.chips() if c != SORTS.get(cond.sort)]
+    return [{
+        'id': f.pk,
+        'title': f.title,
+        'region': f.region,
+        'period': f'{f.start_date.isoformat()} ~ {f.end_date.isoformat()}',
+        'place': f.event_place or f.address or '',
+        'fee': FEE_TEXT.get(f.fee_type, ''),
+        'tags': [t.name for t in f.tags.all()],
+        'overview': ' '.join((f.overview or '').split())[:MAX_OVERVIEW],
+        'program': ' '.join((f.program or '').split())[:MAX_PROGRAM],
+        'matched': chips + list(f.reasons),
+    } for f in festivals]
+
 def _suggestions(cond, user):
     candidates = []
     candidates.append('다음 달은?' if cond.start else '이번 주말 축제')
@@ -369,6 +458,9 @@ def answer(raw, previous, user, today, location=None):
             'suggestions': EXAMPLES, 'filters': previous.to_json(),
         }
 
+    if raw.get('nearby') in NEARBY:
+        return answer_nearby(raw, previous, today)
+
     cond = clean(raw, tag_names)
     cond.location = location
     if cond.sort == 'distance' and not location:
@@ -409,8 +501,13 @@ def answer(raw, previous, user, today, location=None):
         notes.append(NOTE_PARTIAL)
     if any(f.fee_type == 'unknown' for f in festivals):
         notes.append(NOTE_UNKNOWN)
-    if raw.get('transit') is True:
-        notes.append(NOTE_TRANSIT)
+    if isinstance(raw.get('count'), int) and not isinstance(raw.get('count'), bool) and raw['count'] > MAX_COUNT:
+        notes.append(NOTE_MAX_COUNT)
+    elif cond.count and len(festivals) < cond.count:
+        notes.append(f'조건에 맞는 축제가 {len(festivals)}개뿐이에요.')
+    for festival in festivals:
+        festival.summary, festival.reason = fallback_lines(festival, cond)
+    cond.shown = [f.pk for f in festivals]
     if cond.sort == 'distance' and not cond.basis:
         notes.append(NOTE_DISTANCE)
     return {
@@ -420,4 +517,159 @@ def answer(raw, previous, user, today, location=None):
         'notes': notes,
         'suggestions': _suggestions(cond, user),
         'filters': cond.to_json(),
+        'conditions': cond,  # views 가 llm.describe() 입력을 만들 때 쓰고 응답에서는 뺀다
     }
+
+
+# ---------- 주변 정보 ----------
+
+def _find_festival(name, today):
+    """축제 이름 → 진행 중·예정 축제 먼저, 없으면 가장 최근에 끝난 축제."""
+    for words in (keyword_words(name), keyword_words(name.replace('축제', ' '))):
+        if not words:
+            continue
+        queryset = Festival.objects.all()
+        for word in words:
+            queryset = queryset.filter(title__icontains=word)
+        festival = (queryset.filter(end_date__gte=today).order_by('start_date', 'pk').first()
+                    or queryset.order_by('-end_date', 'pk').first())
+        if festival:
+            return festival
+    return None
+
+
+def target_festival(raw, previous, today):
+    """주변 정보를 볼 축제: 순서(2번) → 이름 → 직전 첫 축제."""
+    pick = raw.get('pick')
+    if isinstance(pick, int) and not isinstance(pick, bool) and 1 <= pick <= len(previous.shown):
+        festival = Festival.objects.filter(pk=previous.shown[pick - 1]).first()
+        if festival:
+            return festival
+    name = _text(raw.get('festival'), MAX_NAME)
+    if name:
+        return _find_festival(name, today)
+    if previous.shown:
+        return Festival.objects.filter(pk=previous.shown[0]).first()
+    return None
+
+
+def _section(title, items, empty, link=None):
+    return {'title': title, 'items': items, 'empty': empty, 'link': link}
+
+
+def _places_section(kind, festival):
+    radius = around.CATEGORIES[kind][1]
+    title = NEARBY[kind][0]
+    within = f'{radius // 1000}km' if radius >= 1000 else f'{radius}m'
+    return _section(f'{title} (축제장 {within} 안, 가까운 순)',
+                    around.places(kind, festival.map_y, festival.map_x),
+                    f'축제장 {within} 안에서 찾지 못했어요.')
+
+
+def _subway_item(route, origin):
+    detail = f"{route['board']}에서 타서 {route['alight']}에서 내려요. 내려서 축제장까지 {route['alight_distance']}."
+    if not origin['name'].startswith(route['board']):  # 출발지가 역이 아니면 역까지 거리도
+        detail = f"{origin['name']}에서 {route['board']}까지 {route['board_distance']}, " + detail
+    return {'name': route['line'], 'info': '지하철', 'detail': detail}
+
+
+def _odsay_section(paths, origin, festival):
+    """ODsay 결과 → (section, 추가 안내 또는 None)."""
+    start = origin['name']
+    if paths['kind'] == 'walk':
+        return _section(f'{start}에서 가는 방법', [], '축제장까지 700m 안이라 걸어서 갈 수 있어요.'), None
+    if paths['kind'] == 'intercity':
+        end = paths['end'] or '도착지'
+        if paths['items'] and paths['items'][0]['name'] == '열차' and not end.endswith('역'):
+            end += '역'
+        note = f"{end}에서 축제장까지는 '{end}에서 {festival.title} 가는 방법'처럼 다시 물어봐 주세요."
+        return _section(f'{start}에서 {end}까지 (시외 이동)', paths['items'],
+                        '시외 교통편을 찾지 못했어요. 아래 길찾기에서 확인해 주세요.'), note
+    return _section(f'{start}에서 가는 방법 (빠른 순)', paths['items'],
+                    '대중교통 경로를 찾지 못했어요. 아래 길찾기에서 확인해 주세요.'), None
+
+
+def _transit_sections(festival, origin_name):
+    """가는 방법: (sections, 찾은 출발지 또는 None, 쓴 방식 odsay/bus/subway, 추가 안내 목록).
+    출발지가 있으면 ODsay 경로 → (ODsay 를 못 쓰면) 같은 노선 지하철 + TAGO 한 번에 가는 버스."""
+    lat, lng = festival.map_y, festival.map_x
+    odsay = bool(settings.ODSAY_API_KEY)
+    use_bus = festival.region not in NO_BUS_REGIONS
+    with around.ThreadPoolExecutor(max_workers=4) as pool:
+        subway = pool.submit(around.places, 'subway', lat, lng)
+        parking = pool.submit(around.places, 'parking', lat, lng)
+        # 근처 버스 정류장(TAGO, 3~5초)은 ODsay 가 없을 때만
+        stops = pool.submit(around.stops, lat, lng) if use_bus and not odsay else None
+        origin = pool.submit(around.geocode, origin_name, (lat, lng)) if origin_name else None
+        subway, parking = subway.result(), parking.result()
+        stops = stops.result() if stops else []
+        origin = origin.result() if origin else None
+    sections, extra = [], []
+    paths = around.transit_paths(origin, festival) if origin else None
+    mode = 'odsay' if odsay else ('bus' if use_bus else 'subway')
+    if paths:
+        section, note = _odsay_section(paths, origin, festival)
+        sections.append(section)
+        if note:
+            extra.append(note)
+    elif origin:
+        mode = 'bus' if use_bus else 'subway'  # ODsay 를 못 쓰면 예전 방식
+        routes = around.subway_routes(origin, subway)
+        if routes or not use_bus:
+            sections.append(_section(
+                f"{origin['name']}에서 지하철로 한 번에",
+                [_subway_item(route, origin) for route in routes],
+                '한 번에 가는 지하철 노선이 없어요. 갈아타는 경로는 아래 길찾기에서 확인해 주세요.'))
+    if origin and not paths and use_bus:
+        buses = around.direct_buses(origin, festival, ends=stops or None)
+        sections.append(_section(
+            f"{origin['name']}에서 한 번에 가는 버스",
+            [{'name': f"{b['no']}번", 'info': b['type'],
+              'detail': f"{b['board']} 정류장에서 타서 {b['alight']} 정류장에서 내려요."} for b in buses],
+            '한 번에 가는 시내버스를 찾지 못했어요. 갈아타는 경로는 아래 길찾기에서 확인해 주세요.'))
+    sections.append(_section('가까운 지하철역', subway[:SUBWAY_SHOW], '2km 안에 지하철역이 없어요.'))
+    stop_items = [{'name': name, 'info': '버스 정류장'} for name in around.stop_names(stops)]
+    if stop_items:
+        sections.append(_section('가까운 버스 정류장', stop_items, ''))
+    sections.append(_section('가까운 주차장', parking, '1km 안에서 주차장을 찾지 못했어요.',
+                             link={'label': '카카오맵 길찾기' + (f" ({origin['name']} 출발)" if origin else ''),
+                                   'url': around.route_link(festival, origin)}))
+    if not origin:
+        mode = 'bus' if stops else 'kakao'
+        if odsay:
+            extra.append(NOTE_ASK_ORIGIN)
+    return sections, origin, mode, extra
+
+
+def answer_nearby(raw, previous, today):
+    """축제 주변 교통·음식점·카페·숙소. LLM 없이 카카오·TAGO 실제 데이터로만 답한다."""
+    kind = raw['nearby']
+    title, ending = NEARBY[kind]
+    suggestions = [label for k, (label, _) in NEARBY.items() if k != kind]
+    festival = target_festival(raw, previous, today)
+    base = {'chips': [title], 'notes': [], 'sections': [], 'describe': False}
+    if festival is None:
+        return {**base, 'reply': ASK_FESTIVAL, 'festivals': [], 'suggestions': EXAMPLES,
+                'filters': previous.to_json()}
+    previous.shown = [festival.pk]
+    festival.summary = festival.reason = ''  # 카드만 (번호·설명 없이)
+    result = {**base, 'festivals': [festival], 'suggestions': suggestions, 'filters': previous.to_json()}
+    if festival.map_x is None or festival.map_y is None:
+        return {**result, 'reply': NO_COORDS, 'suggestions': []}
+
+    origin_name = _text(raw.get('origin'), MAX_NAME)
+    if kind == 'transit':
+        sections, origin, mode, extra = _transit_sections(festival, origin_name)
+        reply = (f"{origin['name']}에서 {festival.title} {ending}" if origin
+                 else f'{festival.title} {ending}')
+        notes = extra + [{'odsay': NOTE_ODSAY, 'bus': NOTE_TRANSIT_DATA, 'subway': NOTE_SUBWAY_ONLY,
+                          'kakao': NOTE_KAKAO_TRANSIT}[mode]]
+        if origin_name and not origin:
+            notes.insert(0, f"'{origin_name}' 위치를 찾지 못해서 축제장 근처 교통편만 보여 드려요.")
+    else:
+        sections = [_places_section(kind, festival)]
+        reply = f'{festival.title} {ending}'
+        notes = [NOTE_PLACES]
+    if not settings.KAKAO_REST_KEY:
+        notes.append(NOTE_NO_KAKAO)
+    return {**result, 'reply': reply, 'sections': sections, 'notes': notes}

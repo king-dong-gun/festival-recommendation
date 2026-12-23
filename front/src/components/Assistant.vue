@@ -68,12 +68,19 @@ function failText(e) {
   if (status === 503) return '도우미가 잠시 쉬고 있어요. 조금 뒤에 다시 물어봐 주세요.'
   return e.response ? '답을 만들지 못했어요. 다시 물어봐 주세요.' : '서버에 연결할 수 없어요.'
 }
+// 버스 노선은 국토교통부 API 가 느려서(처음 묻는 경로는 10초 넘게) 3초가 지나면 안내를 띄운다
+const TRANSIT_WORDS = /가는\s*(방법|길|법)|버스|교통|지하철|주차|어떻게\s*가/
+const WAIT_TEXT = '버스 정보를 찾는 중이에요'
+const waitText = ref('')
+let waitTimer
 async function ask(text = input.value) {
   const message = text.trim().slice(0, MAX)
   if (!message || loading.value) return
   input.value = ''
   messages.value.push({ role: 'user', text: message })
   loading.value = true
+  waitText.value = ''
+  if (TRANSIT_WORDS.test(message)) waitTimer = setTimeout(() => (waitText.value = WAIT_TEXT), 3000)
   scrollEnd()
   try {
     let data = await post('assistant/', { message, filters: filters.value, location: location.value })
@@ -89,6 +96,8 @@ async function ask(text = input.value) {
   } catch (e) {
     messages.value.push({ role: 'bot', error: true, reply: failText(e) })
   } finally {
+    clearTimeout(waitTimer)
+    waitText.value = ''
     loading.value = false
     scrollEnd()
   }
@@ -138,10 +147,7 @@ watch(
           {{ ex.text }}<span v-if="ex.login && !session.key" class="reason r">로그인</span>
         </button>
         <p class="as-info">
-          <Icon name="info" /><span
-            >교통편과 주차는 결과 카드의 <b>길찾기</b>에서 확인할 수 있어요. 일정 짜기는 아직
-            도와드리기 어려워요.</span
-          >
+          <Icon name="info" /><span>일정 짜기는 아직 도와드리기 어려워요.</span>
         </p>
       </div>
 
@@ -152,8 +158,11 @@ watch(
           <div v-if="m.chips?.length" class="as-chips">
             <span v-for="c in m.chips" :key="c">{{ c }}</span>
           </div>
-          <!-- 처음엔 모두 접힌 줄, 누른 축제 하나만 펼쳐서 버튼까지 보여 준다 -->
-          <template v-for="f in m.festivals || []" :key="f.id">
+          <!-- 번호·이름·한 줄 설명·추천 이유 다음에 카드. 카드는 처음엔 접힌 줄, 누른 것 하나만 펼친다 -->
+          <section v-for="(f, n) in m.festivals || []" :key="f.id" class="as-item">
+            <h3 v-if="f.summary || f.reason" class="as-item-title"><b>{{ n + 1 }}.</b> {{ f.title }}</h3>
+            <p v-if="f.summary" class="as-item-text">{{ f.summary }}</p>
+            <p v-if="f.reason" class="as-item-why"><span>추천 이유</span>{{ f.reason }}</p>
             <article v-if="m.open === f.id" class="as-card">
               <button type="button" class="as-card-top" aria-expanded="true" @click="m.open = null">
                 <Photo :src="f.image_url" :alt="f.title" />
@@ -186,12 +195,40 @@ watch(
               <span v-if="feeLabel(f)" :class="['reason r', f.fee_type]">{{ feeLabel(f) }}</span>
               <Icon name="down" class="as-fold" />
             </button>
-          </template>
+          </section>
+          <!-- 주변 정보: 가는 방법(버스·지하철·주차), 음식점·카페·숙소 (카카오·TAGO 실제 데이터) -->
+          <section v-for="s in m.sections || []" :key="s.title" class="as-item as-places">
+            <h3 class="as-item-title">{{ s.title }}</h3>
+            <p v-if="!s.items.length && s.empty" class="as-item-text">{{ s.empty }}</p>
+            <ol v-if="s.items.length">
+              <li v-for="p in s.items" :key="p.name">
+                <component
+                  :is="p.url ? 'a' : 'div'"
+                  class="as-place"
+                  :href="p.url"
+                  :target="p.url ? '_blank' : undefined"
+                  :rel="p.url ? 'noopener' : undefined"
+                >
+                  <span class="as-place-copy"
+                    ><strong>{{ p.name }}</strong
+                    ><small v-if="p.info || p.address">{{ [p.info, p.address].filter(Boolean).join(' · ') }}</small
+                    ><small v-if="p.detail">{{ p.detail }}</small></span
+                  >
+                  <em v-if="p.distance">{{ p.distance }}</em>
+                </component>
+              </li>
+            </ol>
+            <a v-if="s.link" class="as-line as-route" :href="s.link.url" target="_blank" rel="noopener"
+              ><Icon name="route" />{{ s.link.label }}</a
+            >
+          </section>
           <p v-for="note in m.notes || []" :key="note" class="as-note"><Icon name="info" />{{ note }}</p>
         </div>
       </template>
 
-      <p v-if="loading" class="as-bot as-typing" aria-label="답을 찾고 있어요"><i></i><i></i><i></i></p>
+      <p v-if="loading" class="as-bot as-typing" :aria-label="waitText || '답을 찾고 있어요'">
+        <i></i><i></i><i></i><span v-if="waitText" class="as-wait">{{ waitText }}</span>
+      </p>
     </div>
 
     <div v-if="lastSuggestions().length" class="as-suggest">

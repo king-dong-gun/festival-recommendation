@@ -92,3 +92,24 @@
   .share-head small{font-size:12.5px;color:var(--muted)}
   .share-close{display:flex!important;height:50px;margin-top:8px;border-radius:14px;background:#f3f4f7;font-weight:700;justify-content:center!important}
 }
+/* 추천 목록: 번호. 이름 / 한 줄 설명 / 추천 이유 / 카드 */
+.as-item{display:grid;gap:6px}
+.as-item>h3,.as-item>p{margin:0}
+.as-item+.as-item{margin-top:6px}
+.as-item-title{font-size:15px;font-weight:750;line-height:1.4;color:var(--ink)}
+.as-item-title b{color:var(--red);margin-right:2px}
+.as-item-text{font-size:14px;line-height:1.55;color:#33364a}
+.as-item-why{font-size:13px;line-height:1.5;color:#555867;display:flex;gap:6px;align-items:baseline}
+.as-item-why span{flex:none;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:10px;background:var(--soft);color:var(--peach-ink)}
+.as-item .as-row,.as-item .as-card{margin-top:2px}
+/* 주변 정보 목록 (가는 방법·음식점·카페·숙소) */
+.as-places ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.as-place{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:inherit;text-decoration:none}
+a.as-place:hover strong{color:var(--red)}
+.as-place-copy{display:grid;gap:2px;min-width:0;flex:1}
+.as-place-copy strong{font-size:14px;font-weight:700}
+.as-place-copy small{font-size:12.5px;color:var(--muted);line-height:1.45}
+.as-place em{flex:none;font-style:normal;font-size:12.5px;font-weight:700;color:var(--peach-ink)}
+.as-route{height:38px;border-radius:10px;font-size:13px;font-weight:650;display:flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;background:#fff}
+.as-route svg{width:15px;height:15px}
+.as-typing .as-wait{margin-left:6px;font-size:13px;color:var(--muted);font-style:normal}

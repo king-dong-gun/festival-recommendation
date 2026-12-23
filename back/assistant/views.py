@@ -37,6 +37,13 @@ class AssistantView(APIView):
     POST /api/assistant/  축제 도우미 (비로그인도 사용 가능)
         요청 { message: 질문(200자까지), filters: 직전 답의 filters 또는 null, location: {lat, lng} 또는 null }
         응답 { reply, chips[], festivals[], notes[], suggestions[], filters{} }
+             festivals 는 기본 3개 (질문에서 개수를 말하면 그 개수, 최대 6개)
+             축제마다 summary(한 줄 설명)·reason(추천 이유): 찾은 축제의 공개 정보만 LLM 에 다시 보내 쓰게 하고,
+             실패하면 소개 첫 문장·맞은 조건으로 대신한다 (이때는 503 을 내지 않는다)
+             주변 정보("○○축제 근처 음식점", "동대구역에서 가는 방법")면 축제 1개 + sections[]
+               sections[] { title, items[{ name, info, distance?, address?, url?, detail? }], empty, link? }
+               카카오 로컬·TAGO 실제 데이터만 쓴다 (LLM 은 질문 해석만)
+             filters.shown: 직전에 보여 준 축제 id ("거기", "2번"을 알아듣는 데 쓰고 LLM 에는 보내지 않는다)
              가까운 순인데 location 이 없으면 need_location: true
              → 프론트가 위치를 받아 { message, filters: 그 답의 filters, location, reuse: true } 로 다시 요청 (LLM 생략)
         위치는 거리 계산에만 쓰고 LLM 에 보내거나 저장하지 않는다.
@@ -57,7 +64,7 @@ class AssistantView(APIView):
             raw = {**previous.to_json(), 'intent': 'search'}
         else:
             try:
-                raw = llm.extract(message, previous.to_json(), REGIONS, tag_names, today)
+                raw = llm.extract(message, previous.for_llm(), REGIONS, tag_names, today)
             except llm.LLMError as error:
                 logger.warning('축제 도우미 LLM 호출 실패: %s', error)
                 return Response({'detail': '도우미가 잠시 답할 수 없어요. 조금 뒤에 다시 물어봐 주세요.'},
@@ -65,6 +72,22 @@ class AssistantView(APIView):
         location = serializer.validated_data.get('location')
         location = (location['lat'], location['lng']) if location else None
         result = search.answer(raw, previous, request.user, today, location)
+        cond = result.pop('conditions', None)
+        if result.pop('describe', True) and result['festivals']:
+            self.describe(message, result['festivals'], cond)
         result['festivals'] = AssistantFestivalSerializer(
             result['festivals'], many=True, context=bookmark_context(request)).data
         return Response(result)
+
+    @staticmethod
+    def describe(message, festivals, cond):
+        """LLM 한 줄 설명·추천 이유로 덮어쓴다. 실패하면 search 가 붙인 기본 문장을 그대로 둔다."""
+        try:
+            lines = llm.describe(message, search.describe_input(festivals, cond))
+        except llm.LLMError as error:
+            logger.warning('축제 도우미 설명 LLM 호출 실패: %s', error)
+            return
+        for festival in festivals:
+            line = lines.get(festival.pk, {})
+            festival.summary = line.get('summary', festival.summary)
+            festival.reason = line.get('reason', festival.reason)
