@@ -196,7 +196,8 @@ class AvailabilitySerializer(serializers.Serializer):
     """GET /api/accounts/check/?username= | ?nickname= | ?email=  (셋 중 하나만)"""
 
     FIELDS = ('username', 'nickname', 'email')
-    LABELS = {'username': '아이디', 'nickname': '닉네임', 'email': '이메일'}
+    # 이름과 받침에 맞는 어미 (아이디예요 / 닉네임이에요 / 이메일이에요)
+    LABELS = {'username': ('아이디', '예요'), 'nickname': ('닉네임', '이에요'), 'email': ('이메일', '이에요')}
 
     username = serializers.CharField(required=False)
     nickname = serializers.CharField(required=False, max_length=20)
@@ -225,8 +226,8 @@ class AvailabilitySerializer(serializers.Serializer):
         if me.is_authenticated:  # 마이페이지에서 지금 내 값은 사용 가능으로 본다
             users = users.exclude(pk=me.pk)
         available = not users.exists()
-        label = self.LABELS[field]
-        message = f'사용할 수 있는 {label}이에요.' if available else f'이미 사용 중인 {label}이에요.'
+        label, ending = self.LABELS[field]
+        message = f'사용할 수 있는 {label}{ending}.' if available else f'이미 사용 중인 {label}{ending}.'
         return {'field': field, 'available': available, 'message': message}
 
 

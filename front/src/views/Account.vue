@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '../stores/session'
-import { errorText, get, post, notify } from '../api'
+import { errorText, post, notify } from '../api'
 import Fields from '../components/Fields.vue'
 import Preferences from '../components/Preferences.vue'
 const route = useRoute(),
@@ -12,7 +12,9 @@ const signup = route.path === '/signup',
   step = ref(1),
   busy = ref(false),
   errors = ref({}),
-  message = ref('')
+  message = ref(''),
+  checked = ref({}) // 아이디·닉네임·이메일 중복 확인 결과 (값을 바꾸면 지워짐)
+const UNIQUE = ['username', 'nickname', 'email']
 const values = ref({
   preferred_regions: [],
   preferred_tags: [],
@@ -50,19 +52,16 @@ async function submit() {
         errors.value.password2 = ['비밀번호가 일치하지 않아요.']
         return
       }
-      const [password, ...checks] = await Promise.all([
-        post('accounts/check/password/', { password: values.value.password1 }),
-        ...['username', 'nickname', 'email'].map((key) =>
-          get('accounts/check/', { [key]: values.value[key] }),
-        ),
-      ])
-      if (!password.valid) {
-        errors.value.password1 = [password.messages.join(' ')]
+      // 중복 확인 버튼을 눌러 사용 가능이 나온 칸만 통과
+      const unchecked = UNIQUE.filter((key) => !checked.value[key])
+      for (const key of unchecked) errors.value[key] = ['중복 확인을 눌러 주세요.']
+      if (unchecked.length || UNIQUE.some((key) => !checked.value[key].available)) {
+        message.value = '아이디·닉네임·이메일 중복 확인을 마쳐 주세요.'
         return
       }
-      const unavailable = checks.find((check) => !check.available)
-      if (unavailable) {
-        message.value = unavailable.message
+      const password = await post('accounts/check/password/', { password: values.value.password1 })
+      if (!password.valid) {
+        errors.value.password1 = [password.messages.join(' ')]
         return
       }
       step.value++
@@ -79,7 +78,11 @@ async function submit() {
       errors.value = { password1: errors.value.password }
       return
     }
-    if (signup && names.some((k) => errors.value[k])) step.value = 2
+    if (signup && names.some((k) => errors.value[k])) {
+      // 가입 직전에 누가 먼저 쓴 값이면 그 칸은 다시 확인하게
+      for (const k of UNIQUE) if (errors.value[k]) delete checked.value[k]
+      step.value = 2
+    }
     message.value =
       Object.keys(errors.value).some((k) => names.includes(k)) && signup
         ? '입력한 회원정보를 확인해 주세요.'
@@ -167,7 +170,15 @@ async function recover() {
               동의 (필수)</label
             >
           </div>
-          <Fields v-else-if="step === 2" :names v-model="values" :errors :disabled="busy" check />
+          <Fields
+            v-else-if="step === 2"
+            :names
+            v-model="values"
+            v-model:feedback="checked"
+            :errors
+            :disabled="busy"
+            check
+          />
           <template v-else
             ><p>선택 사항이에요. 지역과 테마를 각각 최대 3개 골라 주세요.</p>
             <Preferences v-model="values"

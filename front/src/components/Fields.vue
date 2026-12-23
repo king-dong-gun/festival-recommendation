@@ -1,7 +1,8 @@
 <script setup>
-import { reactive } from 'vue'
 import { get, errorText } from '../api'
 const model = defineModel()
+// 중복 확인 결과 {username: {available, message}, ...} — 회원가입은 부모가 받아서 "다음" 전에 확인
+const feedback = defineModel('feedback', { default: () => ({}) })
 defineProps({ names: Array, errors: Object, check: Boolean, disabled: Boolean })
 const labels = {
   username: '아이디',
@@ -15,14 +16,16 @@ const labels = {
   new_password1: '새 비밀번호',
   new_password2: '새 비밀번호 확인',
 }
-const feedback = reactive({})
+function setFeedback(k, data) {
+  feedback.value = { ...feedback.value, [k]: data }
+}
 async function verify(k) {
   const v = model.value[k]
   try {
     const data = await get('accounts/check/', { [k]: v })
-    if (model.value[k] === v) feedback[k] = data
+    if (model.value[k] === v) setFeedback(k, data)
   } catch (e) {
-    feedback[k] = { message: errorText(e) }
+    setFeedback(k, { message: errorText(e) })
   }
 }
 </script>
@@ -38,7 +41,7 @@ async function verify(k) {
         :placeholder="labels[key] + ' 입력'"
         required
         :maxlength="['name', 'nickname'].includes(key) ? 20 : undefined"
-        @input="feedback[key] = null"
+        @input="feedback[key] && setFeedback(key, null)"
       />
       <button
         v-if="check && ['username', 'email', 'nickname'].includes(key)"
