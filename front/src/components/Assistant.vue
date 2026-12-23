@@ -166,7 +166,7 @@ const lastSuggestions = () => {
 watch(
   () => route.fullPath,
   () => {
-    if (open.value && matchMedia('(max-width: 740px)').matches) open.value = false
+    if (open.value && matchMedia('(max-width: 740px), (max-height: 540px)').matches) open.value = false
   },
 )
 </script>
