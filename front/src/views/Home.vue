@@ -65,9 +65,9 @@ onBeforeUnmount(() => clearInterval(timer))
       <div class="wrap">
         <h1 v-if="session.user">
           <em>{{ session.user.nickname }}</em
-          >님,<br />이번 주말 어디로 떠날까요?
+          >님<br />이번에는 어디로 떠날까요?
         </h1>
-        <h1 v-else>이번 주말,<Icon name="spark" /><br />어디로 떠날까요?</h1>
+        <h1 v-else>이번에는<Icon name="spark" /><br />어디로 떠날까요?</h1>
         <p>전국 곳곳에서 열리는 특별한 축제를 만나보세요.</p>
       </div>
     </section>
