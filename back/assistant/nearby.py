@@ -15,10 +15,12 @@
     TAGO 는 한 번에 3~5초 걸려서 여러 호출을 동시에 보낸다.
 
 키가 없거나 API 가 실패하면 빈 목록을 돌려준다 (그 칸만 비우고 답한다).
+실패 이유는 track() 으로 모아서 답 아래 안내에 쓴다: 키 없음 / 오류 응답 / 네트워크 (시간 초과·연결 실패).
 성공한 결과만 캐시(settings.CACHES['nearby'], 파일)에 하루 둔다. 서버를 다시 켜도 남고, 실패는 다음 질문에 다시 시도.
 LLM 은 부르지 않는다: 장소·노선은 모두 이 API 들의 실제 데이터다.
 """
 
+import contextvars
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
@@ -36,7 +38,7 @@ ODSAY_NEAR = '-98'  # 출발지·도착지가 700m 안 (걸어갈 거리)
 INTERCITY = {4: '열차', 5: '고속버스', 6: '시외버스', 7: '항공'}  # 시외 구간 trafficType
 LIMITED_BUS = '맞춤'  # 출근·새벽 맞춤버스처럼 정해진 시간에만 다니는 노선은 축제 길 안내에서 뺀다
 CACHE_SECONDS = 60 * 60 * 24
-CACHE_VERSION = 3  # 저장 형식이 바뀌면 올린다 (파일 캐시에 남은 예전 형식을 쓰지 않게)
+CACHE_VERSION = 4  # 저장 형식이 바뀌면 올린다 (파일 캐시에 남은 예전 형식을 쓰지 않게)
 STOP_LIMIT = 6  # 출발지·축제 근처에서 노선을 볼 정류장 수 (호출 수를 줄이려고)
 
 # 분류: 카카오 코드, 반경(m), 보여 줄 개수, 설명으로 쓸 분류 단계
@@ -48,6 +50,28 @@ CATEGORIES = {
     'cafe': ('CE7', 1000, 5, 2),
     'stay': ('AD5', 3000, 5, 2),
 }
+
+
+KEY_MISSING, FAILED, NETWORK = 'key', 'failed', 'network'
+_problems = contextvars.ContextVar('nearby_problems', default=None)
+
+
+def track():
+    """이번 질문에서 생긴 실패 이유를 모을 dict ({'kakao' | 'odsay': KEY_MISSING | FAILED | NETWORK}).
+    다른 스레드에서 부를 때는 contextvars.copy_context().run 으로 넘겨야 같은 dict 에 모인다."""
+    found = {}
+    _problems.set(found)
+    return found
+
+
+def _report(service, reason):
+    found = _problems.get()
+    if found is not None:
+        found.setdefault(service, reason)
+
+
+def _reason(error):
+    return NETWORK if isinstance(error, (requests.Timeout, requests.ConnectionError)) else FAILED
 
 
 def _cache():
@@ -65,6 +89,7 @@ def _get(url, params, headers=None, timeout=None):
 def _kakao(kind, params):
     """문서 목록, 키가 없거나 실패하면 None."""
     if not settings.KAKAO_REST_KEY:
+        _report('kakao', KEY_MISSING)
         return None
     try:
         data = _get(KAKAO_URL + kind + '.json', params,
@@ -72,6 +97,7 @@ def _kakao(kind, params):
         return data.get('documents') or []
     except (requests.RequestException, ValueError) as error:
         logger.warning('카카오 로컬 호출 실패: %s', error)
+        _report('kakao', _reason(error))
         return None
 
 
@@ -185,23 +211,35 @@ def _city_path(path):
 
 
 def _intercity_path(path):
+    """시외 경로 → (item, 도착지 {name, lat, lng}) / 시외 구간이 없으면 None."""
     info = path.get('info') or {}
-    sub = next((s for s in path.get('subPath') or [] if s.get('trafficType') in INTERCITY), None)
-    if not sub:
+    subs = [s for s in path.get('subPath') or [] if s.get('trafficType') in INTERCITY]
+    if not subs:
         return None
-    return {'name': INTERCITY[sub['trafficType']],
+
+    def stop(sub, key):  # 열차는 '부산' → '부산역'
+        return _station(sub.get(key, ''), sub['trafficType'] == 4)
+
+    item = {'name': ' → '.join(INTERCITY[s['trafficType']] for s in subs),
             'info': f"{info.get('totalTime')}분 · {info.get('totalPayment', 0):,}원",
-            'detail': f"{sub.get('startName')} → {sub.get('endName')}"}
+            'detail': ', '.join(f"{stop(s, 'startName')} → {stop(s, 'endName')}" for s in subs)}
+    last = subs[-1]
+    end = None
+    if last.get('endX') and last.get('endY'):
+        end = {'name': stop(last, 'endName'), 'lat': float(last['endY']), 'lng': float(last['endX'])}
+    return item, end
 
 
 def _odsay(params):
     """ODsay 응답 result, 걸어갈 거리면 ODSAY_NEAR, 키가 없거나 실패하면 None."""
     if not settings.ODSAY_API_KEY:
+        _report('odsay', KEY_MISSING)
         return None
     try:
         data = _get(ODSAY_URL, {**params, 'apiKey': settings.ODSAY_API_KEY})
     except (requests.RequestException, ValueError) as error:
         logger.warning('ODsay 호출 실패: %s', error)
+        _report('odsay', _reason(error))
         return None
     error = data.get('error')
     if error:
@@ -209,13 +247,15 @@ def _odsay(params):
         if str(error.get('code')) == ODSAY_NEAR:
             return ODSAY_NEAR
         logger.warning('ODsay 오류: %s', error)
+        _report('odsay', FAILED)
         return None
     return data.get('result')
 
 
 def transit_paths(origin, festival, limit=3):
     """출발지 → 축제장 대중교통.
-    {'kind': 'city' | 'intercity' | 'walk', 'items': [{name, info, detail}], 'end': 시외 도착역} 또는 None(못 씀)."""
+    {'kind': 'city' | 'intercity' | 'walk', 'items': [{name, info, detail}],
+     'end': 시외면 첫 경로의 도착지 {name, lat, lng}} 또는 None(못 씀)."""
     key = (f"nearby:v{CACHE_VERSION}:odsay:{origin['lat']:.4f}:{origin['lng']:.4f}:"
            f'{festival.map_y:.4f}:{festival.map_x:.4f}')
     found = _cache().get(key)
@@ -229,17 +269,17 @@ def transit_paths(origin, festival, limit=3):
     else:
         paths = result.get('path') or []
         intercity = result.get('searchType') == 1
-        items, seen = [], set()
+        items, ends, seen = [], [], set()
         for path in paths:
-            item = _intercity_path(path) if intercity else _city_path(path)
+            item, end = (_intercity_path(path) or (None, None)) if intercity else (_city_path(path), None)
             mark = item and (item['name'], item['detail'] if intercity else item['info'])
             if item and mark not in seen:
                 seen.add(mark)
                 items.append(item)
+                ends.append(end)
             if len(items) == limit:
                 break
-        end = next((p['info'].get('lastEndStation') for p in paths if p.get('info')), None) if intercity else None
-        found = {'kind': 'intercity' if intercity else 'city', 'items': items, 'end': end}
+        found = {'kind': 'intercity' if intercity else 'city', 'items': items, 'end': ends[0] if ends else None}
     _cache().set(key, found, CACHE_SECONDS)
     return found
 
