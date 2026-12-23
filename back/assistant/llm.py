@@ -42,12 +42,16 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
   "fee": "free" | "partial" | "paid" | null,
   "sort": "default" | "popular" | "soon" | "reviews" | "distance",
   "basis": null | "bookmarks" | "reviews" | "preferences",
-  "transit": true | false,
+  "nearby": null | "transit" | "food" | "cafe" | "stay",
+  "festival": "주변 정보를 물은 축제 이름" 또는 null,
+  "pick": 숫자 또는 null,
+  "origin": "출발지 (예: 동대구역)" 또는 null,
   "plan": true | false
 }}
 
 규칙
-- intent: 축제를 찾거나 고르는 말이면 search, 인사·감사는 greeting, 축제와 상관없는 질문(날씨, 맛집, 숙소 등)은 unsupported.
+- intent: 축제를 찾거나 고르는 말, 축제 주변 교통·음식점·카페·숙소를 묻는 말이면 search,
+  인사·감사는 greeting, 축제와 상관없는 질문(날씨, 쇼핑, 일반 상식 등)은 unsupported.
 - reset: 문장만 읽어도 뜻이 통하는 새 질문이면 true (예: "이번 주말에 아이랑 갈 만한 축제").
   "서울도", "다음 달은?", "무료만", "찜 많은 순으로"처럼 직전 질문에 기대는 짧은 말일 때만 false.
   true 면 직전 조건은 무시하고, false 면 직전 조건에서 바뀐 부분만 고쳐서 전체 조건을 다시 적어.
@@ -64,7 +68,13 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
   "가까운 곳", "거리순", "거리상으로", "내 근처", "주변"→distance, 그 밖에는 default.
   "가까운"이 날짜인지 거리인지 애매하면 distance.
 - basis: "내가 찜한 축제와 비슷한"→bookmarks, "내 후기와 비슷한"→reviews, "내 취향", "내 선호"→preferences.
-- transit: 교통편, 가는 방법, 주차를 물으면 true.
+- nearby: 특정 축제(또는 직전에 보여 준 축제) 주변 정보를 물을 때만.
+  가는 방법·교통편·버스·지하철·주차→transit, 밥집·맛집·음식점·먹을 곳→food, 카페→cafe, 숙소·호텔·잘 곳→stay.
+  축제를 찾는 질문이면 null. nearby 가 있으면 reset 은 false 로 두고 다른 검색 조건은 직전 그대로 적어.
+- festival: nearby 일 때 사용자가 말한 축제 이름 (예: "산천어축제 근처 밥집"→"산천어축제").
+  "거기", "그 축제", "첫 번째"처럼 직전 축제를 가리키면 null.
+- pick: "첫 번째", "2번", "두 번째 축제"처럼 직전 목록의 순서를 말하면 그 숫자, 아니면 null.
+- origin: "동대구역에서", "서울역 출발"처럼 출발지를 말했을 때만 그 장소 이름.
 - plan: 여행 일정·코스를 짜 달라고 하면 true.
 """
 
