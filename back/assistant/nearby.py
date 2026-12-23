@@ -38,7 +38,7 @@ ODSAY_NEAR = '-98'  # 출발지·도착지가 700m 안 (걸어갈 거리)
 INTERCITY = {4: '열차', 5: '고속버스', 6: '시외버스', 7: '항공'}  # 시외 구간 trafficType
 LIMITED_BUS = '맞춤'  # 출근·새벽 맞춤버스처럼 정해진 시간에만 다니는 노선은 축제 길 안내에서 뺀다
 CACHE_SECONDS = 60 * 60 * 24
-CACHE_VERSION = 4  # 저장 형식이 바뀌면 올린다 (파일 캐시에 남은 예전 형식을 쓰지 않게)
+CACHE_VERSION = 5  # 저장 형식이 바뀌면 올린다 (파일 캐시에 남은 예전 형식을 쓰지 않게)
 STOP_LIMIT = 6  # 출발지·축제 근처에서 노선을 볼 정류장 수 (호출 수를 줄이려고)
 
 # 분류: 카카오 코드, 반경(m), 보여 줄 개수, 설명으로 쓸 분류 단계
@@ -49,7 +49,11 @@ CATEGORIES = {
     'food': ('FD6', 1000, 5, 1),
     'cafe': ('CE7', 1000, 5, 2),
     'stay': ('AD5', 3000, 5, 2),
+    'sight': ('AT4', 5000, 8, 2),  # 관광명소 (일정 짜기에서 축제가 모자랄 때)
 }
+# 관광명소는 분류 검색(가까운 순)이 아니라 '관광명소' 키워드 검색: 많이 찾는 곳이 먼저 나온다
+SIGHT_QUERY = '관광명소'
+AREA_SIGHTS = 15  # 지역 전체에서 찾을 때 (기간에 축제가 하나도 없을 때)
 
 
 KEY_MISSING, FAILED, NETWORK = 'key', 'failed', 'network'
@@ -117,6 +121,8 @@ def _place(doc, level):
         'info': info,
         'distance': distance_text(doc['distance']) if doc.get('distance') else '',
         'address': doc.get('road_address_name') or doc.get('address_name') or '',
+        'lat': float(doc['y']) if doc.get('y') else None,
+        'lng': float(doc['x']) if doc.get('x') else None,
         'url': doc.get('place_url') or f"https://map.kakao.com/link/search/{quote(doc.get('place_name', ''))}",
     }
 
@@ -127,11 +133,25 @@ def places(kind, lat, lng):
     key = f'nearby:v{CACHE_VERSION}:{kind}:{lat:.4f}:{lng:.4f}'
     found = _cache().get(key)
     if found is None:
-        docs = _kakao('category', {'category_group_code': code, 'x': lng, 'y': lat,
-                                   'radius': radius, 'sort': 'distance', 'size': size})
+        params = {'category_group_code': code, 'x': lng, 'y': lat, 'radius': radius, 'size': size}
+        docs = (_kakao('keyword', {**params, 'query': SIGHT_QUERY}) if kind == 'sight'
+                else _kakao('category', {**params, 'sort': 'distance'}))
         if docs is None:
             return []
         found = [_place(doc, level) for doc in docs]
+        _cache().set(key, found, CACHE_SECONDS)
+    return found
+
+
+def area_sights(area):
+    """'제주', '강릉' 같은 지역 이름 → 그 지역 관광명소 (많이 찾는 순)."""
+    key = f'nearby:v{CACHE_VERSION}:area_sights:{area}'
+    found = _cache().get(key)
+    if found is None:
+        docs = _kakao('keyword', {'query': f'{area} {SIGHT_QUERY}', 'category_group_code': 'AT4', 'size': AREA_SIGHTS})
+        if docs is None:
+            return []
+        found = [_place(doc, CATEGORIES['sight'][3]) for doc in docs]
         _cache().set(key, found, CACHE_SECONDS)
     return found
 
@@ -211,7 +231,7 @@ def _city_path(path):
 
 
 def _intercity_path(path):
-    """시외 경로 → (item, 도착지 {name, lat, lng}) / 시외 구간이 없으면 None."""
+    """시외 경로 → (item, 출발역 {name, lat, lng}, 도착역 {name, lat, lng}) / 시외 구간이 없으면 None."""
     info = path.get('info') or {}
     subs = [s for s in path.get('subPath') or [] if s.get('trafficType') in INTERCITY]
     if not subs:
@@ -223,11 +243,11 @@ def _intercity_path(path):
     item = {'name': ' → '.join(INTERCITY[s['trafficType']] for s in subs),
             'info': f"{info.get('totalTime')}분 · {info.get('totalPayment', 0):,}원",
             'detail': ', '.join(f"{stop(s, 'startName')} → {stop(s, 'endName')}" for s in subs)}
-    last = subs[-1]
-    end = None
-    if last.get('endX') and last.get('endY'):
-        end = {'name': stop(last, 'endName'), 'lat': float(last['endY']), 'lng': float(last['endX'])}
-    return item, end
+    def point(sub, side):
+        x, y = sub.get(side + 'X'), sub.get(side + 'Y')
+        return {'name': stop(sub, side + 'Name'), 'lat': float(y), 'lng': float(x)} if x and y else None
+
+    return item, point(subs[0], 'start'), point(subs[-1], 'end')
 
 
 def _odsay(params):
@@ -255,7 +275,7 @@ def _odsay(params):
 def transit_paths(origin, festival, limit=3):
     """출발지 → 축제장 대중교통.
     {'kind': 'city' | 'intercity' | 'walk', 'items': [{name, info, detail}],
-     'end': 시외면 첫 경로의 도착지 {name, lat, lng}} 또는 None(못 씀)."""
+     'start'·'end': 시외면 첫 경로의 출발역·도착역 {name, lat, lng}} 또는 None(못 씀)."""
     key = (f"nearby:v{CACHE_VERSION}:odsay:{origin['lat']:.4f}:{origin['lng']:.4f}:"
            f'{festival.map_y:.4f}:{festival.map_x:.4f}')
     found = _cache().get(key)
@@ -265,23 +285,30 @@ def transit_paths(origin, festival, limit=3):
     if result is None:
         return None
     if result == ODSAY_NEAR:
-        found = {'kind': 'walk', 'items': [], 'end': None}
+        found = {'kind': 'walk', 'items': [], 'start': None, 'end': None}
     else:
         paths = result.get('path') or []
         intercity = result.get('searchType') == 1
-        items, ends, seen = [], [], set()
+        items, stations, seen = [], [], set()
         for path in paths:
-            item, end = (_intercity_path(path) or (None, None)) if intercity else (_city_path(path), None)
+            item, *ends = (_intercity_path(path) or (None, None, None)) if intercity else (_city_path(path), None, None)
             mark = item and (item['name'], item['detail'] if intercity else item['info'])
             if item and mark not in seen:
                 seen.add(mark)
                 items.append(item)
-                ends.append(end)
+                stations.append(ends)
             if len(items) == limit:
                 break
-        found = {'kind': 'intercity' if intercity else 'city', 'items': items, 'end': ends[0] if ends else None}
+        start, end = stations[0] if stations else (None, None)
+        found = {'kind': 'intercity' if intercity else 'city', 'items': items, 'start': start, 'end': end}
     _cache().set(key, found, CACHE_SECONDS)
     return found
+
+
+def link_between(start, end):
+    """카카오맵 길찾기 start → end ({name, lat, lng})."""
+    return (f"https://map.kakao.com/link/from/{quote(start['name'])},{start['lat']},{start['lng']}"
+            f"/to/{quote(end['name'])},{end['lat']},{end['lng']}")
 
 
 def route_link(festival, origin=None):

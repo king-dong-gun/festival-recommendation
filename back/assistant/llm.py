@@ -4,6 +4,7 @@ LLM(GMS, OpenAI 호환) 호출 두 가지.
 1) extract(): 사용자 문장 → 검색 조건 JSON
    사용자가 쓴 문장과 직전 검색 조건만 보낸다. 축제 검색은 서버가 우리 DB 에서 한다.
 2) describe(): 서버가 찾은 축제 → 축제마다 한 줄 설명·추천 이유
+3) plan_text(): 서버가 짠 여행 일정(장소 이름·시간대) → 하루마다 요약 한 문장
    우리 DB 의 공개 축제 정보(이름·기간·장소·요금·소개)와 사용자 문장만 보내고 "이 정보로만" 쓰게 한다.
 회원 정보·위치는 어느 쪽에도 보내지 않는다. (LLM 이 없는 축제를 지어내지 않게 축제 목록은 늘 서버가 정한다)
 """
@@ -46,7 +47,8 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
   "festival": "주변 정보를 물은 축제 이름" 또는 null,
   "pick": 숫자 또는 null,
   "origin": "출발지 (예: 동대구역)" 또는 null,
-  "plan": true | false
+  "plan": true | false,
+  "days": 숫자 또는 null
 }}
 
 규칙
@@ -75,7 +77,12 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
   "거기", "그 축제", "첫 번째"처럼 직전 축제를 가리키면 null.
 - pick: "첫 번째", "2번", "두 번째 축제"처럼 직전 목록의 순서를 말하면 그 숫자, 아니면 null.
 - origin: "동대구역에서", "서울역 출발"처럼 출발지를 말했을 때만 그 장소 이름.
-- plan: 여행 일정·코스를 짜 달라고 하면 true.
+- plan: 여행 일정·코스·여행 계획을 짜 달라고 하면 true (intent 는 search).
+  직전 조건의 plan 이 true 이고 날짜·기간·출발지·지역만 답하면("2박 3일", "이번 주말", "부산") plan 은 true,
+  reset 은 false 로 두고 직전 조건에 답한 것만 바꿔. "하루 더 늘려 줘"면 days 를 직전 값보다 1 크게.
+  plan 일 때 regions 는 여행 갈 지역 하나, origin 은 출발지("서울에서 부산으로"→regions [부산], origin 서울),
+  start 는 출발하는 날("이번 주말"→이번 토요일, "25일부터"→그날), 말하지 않았으면 null.
+- days: 여행 일수. "2박 3일"→3, "1박 2일"→2, "당일치기"→1, "3일 동안"→3, 말하지 않았으면 null.
 """
 
 
@@ -96,6 +103,19 @@ DESCRIBE_PROMPT = """너는 한국 지역 축제 추천 서비스 '축제어때'
 - 받은 축제를 모두 받은 순서대로 한 번씩 적어.
 """
 MAX_SUMMARY = 80
+
+PLAN_PROMPT = """너는 한국 지역 축제 여행 서비스 '축제어때'의 일정 안내 문장 작성기야.
+사용자 질문과, 서버가 실제 데이터로 짠 여행 일정(날짜별 시간대·장소 이름)을 받는다.
+날짜마다 그날 일정을 한 문장으로 요약해서 아래 JSON 하나만 답해. 다른 글은 쓰지 마.
+
+{{"days": ["1일 차 요약", "2일 차 요약", ...]}}
+
+규칙
+- 받은 날짜 수만큼, 받은 순서대로 적어. 한 문장, 50자 안쪽.
+- 받은 장소 이름과 시간대만 근거로 써. 없는 장소·시각·요금·거리·메뉴는 절대 지어내지 마.
+- 장소 이름은 한두 개만 짧게 넣고, 그날 흐름이 보이게 써 (예: 오후에 해운대 빛축제를 보고 근처에서 저녁을 먹어요).
+- 존댓말 "~예요/~어요"로 쓰고, 이모지와 과장(최고, 꼭, 무조건)은 쓰지 마.
+"""
 
 
 def _chat(system, user, max_tokens):
@@ -156,3 +176,14 @@ def describe(message, festivals):
             lines = {k: _line(item.get(k)) for k in ('summary', 'reason')}
             result[item['id']] = {k: v for k, v in lines.items() if v}
     return result
+
+
+def plan_text(message, outline):
+    """일정 뼈대 [{day, items[{slot, name, info}]}] → 하루마다 요약 문장 목록 (빈 문장은 ''). 실패하면 LLMError."""
+    user = json.dumps({'question': message, 'plan': outline}, ensure_ascii=False)
+    data = _chat(PLAN_PROMPT, user, 800 + 200 * len(outline))
+    days = data.get('days')
+    if not isinstance(days, list):
+        raise LLMError('days 가 없습니다.')
+    lines = [_line(day) or '' for day in days[:len(outline)]]
+    return lines + [''] * (len(outline) - len(lines))

@@ -32,6 +32,7 @@ from festivals import recommendations
 from festivals.models import REGIONS, Festival, Tag
 
 from . import nearby as around
+from . import plan as planner
 
 DEFAULT_COUNT = 3
 MAX_COUNT = 6
@@ -99,6 +100,24 @@ ODSAY_PROBLEMS = {
 }
 NOTE_KAKAO_TRANSIT = '지하철역·주차장은 카카오맵 기준이에요. 갈아타는 경로는 길찾기에서 확인해 주세요.'
 MAX_NAME = 40
+# 일정 짜기
+PLAN_ASK_REGION = ("어느 지역으로 여행하세요? '서울에서 부산으로 2박 3일'처럼 말해 주세요.",
+                   ['부산', '강원', '제주'])
+PLAN_ASK_BOTH = ("언제, 얼마나 여행하세요? '이번 주말 1박 2일'처럼 말해 주세요.",
+                 ['이번 주말 1박 2일', '다음 주 금요일부터 2박 3일'])
+PLAN_ASK_DAYS = ("얼마나 여행하세요? '2박 3일', '당일치기'처럼 말해 주세요.", ['당일치기', '1박 2일', '2박 3일'])
+PLAN_ASK_START = ("언제 출발하세요? '12월 26일', '이번 주말'처럼 말해 주세요.", ['이번 주말', '다음 주 금요일'])
+NOTE_PLAN_DATA = ('이동은 ODsay, 음식점·숙소·관광명소는 카카오맵 기준이에요. '
+                  '축제 운영 시간과 휴무일은 자세히 보기에서 확인해 주세요.')
+NOTE_PLAN_NONE = '이 기간에 열리는 축제가 없어서 관광명소 위주로 짰어요.'
+NOTE_PLAN_FILLED = '기간 안에 열리는 축제가 적어서 남는 일정은 근처 관광명소로 채웠어요.'
+NOTE_PLAN_NO_ORIGIN = "출발지를 같이 말하면 오가는 길도 일정에 넣어 드려요. 예: '서울에서 출발'"
+PLAN_ODSAY_PROBLEMS = {
+    around.FAILED: '길찾기 서비스에서 답을 받지 못해 이동은 카카오맵 길찾기 링크로 안내해요.',
+    around.KEY_MISSING: '길찾기 서비스가 연결되어 있지 않아 이동은 카카오맵 길찾기 링크로 안내해요.',
+    around.NETWORK: '길찾기 서비스와 연결이 원활하지 않아 이동은 카카오맵 길찾기 링크로 안내해요.',
+}
+PLAN_CANDIDATES = 30
 NOTE_LAST_YEAR = '이 시기 일정이 아직 올라오지 않아 작년 같은 시기에 열린 축제를 보여 드려요. 올해 날짜는 바뀔 수 있어요.'
 
 
@@ -116,6 +135,9 @@ class Conditions:
     basis: str = None
     location: tuple = None  # (위도, 경도) 가까운 순 정렬용, filters(→ LLM)에는 넣지 않는다
     shown: list = field(default_factory=list)  # 직전에 보여 준 축제 id ("거기", "2번"), LLM 에는 보내지 않는다
+    plan: bool = False  # 일정 짜기 중 (되물은 뒤 "2박 3일"처럼 답해도 이어 가려고 filters 에 남긴다)
+    days: int = None  # 여행 일수 (2박 3일 → 3)
+    origin: str = None  # 출발지 (일정 짜기)
 
     def to_json(self):
         return {
@@ -130,6 +152,9 @@ class Conditions:
             'sort': self.sort,
             'basis': self.basis,
             'shown': self.shown,
+            'plan': self.plan,
+            'days': self.days,
+            'origin': self.origin,
         }
 
     def for_llm(self):
@@ -219,7 +244,16 @@ def clean(raw, tag_names):
         basis=basis,
         shown=[i for i in raw.get('shown') or [] if isinstance(i, int) and not isinstance(i, bool)][:MAX_COUNT]
         if isinstance(raw.get('shown'), list) else [],
+        plan=raw.get('plan') is True,
+        days=_days(raw.get('days')),
+        origin=_text(raw.get('origin'), MAX_NAME),
     )
+
+
+def _days(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return min(value, planner.MAX_DAYS)
 
 
 # ---------- 검색 ----------
@@ -467,6 +501,8 @@ def answer(raw, previous, user, today, location=None):
             'suggestions': EXAMPLES, 'filters': previous.to_json(),
         }
 
+    if raw.get('plan') is True:
+        return answer_plan(raw, today, tag_names)
     if raw.get('nearby') in NEARBY:
         return answer_nearby(raw, previous, today)
 
@@ -683,3 +719,90 @@ def answer_nearby(raw, previous, today):
     warnings = [table[problems[service]] for service, table in (('kakao', KAKAO_PROBLEMS), ('odsay', ODSAY_PROBLEMS))
                 if service in problems]
     return {**result, 'reply': reply, 'sections': sections, 'notes': warnings + notes}
+
+
+# ---------- 일정 짜기 ----------
+
+def _plan_festivals(cond, today, start, end):
+    """기간에 열리는 그 지역 축제 (좌표 있는 것), 추천 순. 테마·키워드로 없으면 지역만으로."""
+    steps = [Conditions(regions=cond.regions, tags=cond.tags, keyword=cond.keyword, fee=cond.fee),
+             Conditions(regions=cond.regions)]
+    for step in steps:
+        queryset = _queryset(step, today, start, end).filter(map_x__isnull=False, map_y__isnull=False)
+        found = _pick(_rank(queryset, step, None, today), None, PLAN_CANDIDATES)
+        if found:
+            return found
+    return []
+
+
+def _plan_origin(name):
+    """출발지: '서울', '대구'처럼 도시 이름이면 그 도시 역(서울역, 대구역)을 먼저 (카카오는 '서울'을 경복궁으로 찾는다)."""
+    if len(name) <= 4 and not name.endswith(('역', '터미널', '공항')):
+        found = around.geocode(name + '역')
+        if found:
+            return found
+    return around.geocode(name)
+
+
+def _plan_chips(cond, start):
+    chips = list(cond.regions[:1])
+    if start and cond.days:
+        end = start + timedelta(days=cond.days - 1)
+        chips.append(date_text(start, end))
+    if cond.days:
+        chips.append(planner.days_text(cond.days))
+    if cond.origin:
+        chips.append(f'{cond.origin} 출발')
+    return chips
+
+
+def answer_plan(raw, today, tag_names):
+    """여행 일정: 지역·기간·출발일이 빠지면 되묻고, 다 있으면 하루별 일정(sections)."""
+    cond = clean(raw, tag_names)
+    cond.plan = True
+    cond.regions = cond.regions[:1]
+    if not cond.days and cond.start and cond.end > cond.start:  # "25일부터 27일까지"
+        cond.days = min((cond.end - cond.start).days + 1, planner.MAX_DAYS)
+    start = cond.start if cond.start and cond.start >= today else None
+    cond.start = start
+    cond.end = start + timedelta(days=cond.days - 1) if start and cond.days else None
+    cond.date_label = None
+    base = {'chips': _plan_chips(cond, start), 'festivals': [], 'notes': [], 'sections': [],
+            'describe': False, 'filters': cond.to_json()}
+    ask = (PLAN_ASK_REGION if not cond.regions else PLAN_ASK_BOTH if not cond.days and not start
+           else PLAN_ASK_DAYS if not cond.days else PLAN_ASK_START if not start else None)
+    if ask:
+        return {**base, 'reply': ask[0], 'suggestions': ask[1]}
+
+    region, days = cond.regions[0], cond.days
+    festivals = _plan_festivals(cond, today, start, cond.end)
+    chosen = planner.choose(festivals, start, days)
+    used = [f for day in chosen for f in day]
+    problems = around.track()
+    origin = _plan_origin(cond.origin) if cond.origin else None
+    sections = planner.build(chosen, start, days, origin=origin, area=cond.keyword or region)
+
+    for festival in used:
+        festival.summary = festival.reason = ''
+    cond.shown = [f.pk for f in used]
+    notes = [KAKAO_PROBLEMS[problems['kakao']]] if 'kakao' in problems else []
+    if 'odsay' in problems and origin:
+        notes.append(PLAN_ODSAY_PROBLEMS[problems['odsay']])
+    if not used:
+        notes.append(NOTE_PLAN_NONE)
+    elif len(used) < sum(planner.festival_quota(days)):
+        notes.append(NOTE_PLAN_FILLED)
+    if cond.origin and not origin:
+        notes.append(f"'{cond.origin}' 위치를 찾지 못해서 오가는 길은 빼고 짰어요.")
+    elif not cond.origin:
+        notes.append(NOTE_PLAN_NO_ORIGIN)
+    notes.append(NOTE_PLAN_DATA)
+    start_text = f'{origin["name"]}에서 출발하는 ' if origin else ''
+    trip = '축제 여행' if used else '여행'  # 기간에 열리는 축제가 없으면 관광명소로만
+    place = cond.keyword or region  # '강릉'처럼 시·군을 말했으면 그 이름
+    reply = f'{start_text}{place} {planner.days_text(days)} {trip} 일정이에요.'
+    suggestions = ['하루 더 늘려 줘'] if days < planner.MAX_DAYS else []
+    if used:
+        suggestions.append(f'{used[0].title} 근처 카페')
+    return {**base, 'reply': reply, 'festivals': used, 'sections': sections, 'notes': notes,
+            'suggestions': suggestions, 'filters': cond.to_json(), 'plan_input': planner.outline(sections)}
