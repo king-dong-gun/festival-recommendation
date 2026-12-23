@@ -13,6 +13,7 @@ from accounts.models import User
 from festivals.models import Bookmark, Festival, Tag
 
 from . import llm, nearby, search
+from . import plan as planner
 
 URL = '/api/assistant/'
 
@@ -586,12 +587,13 @@ class NearbyTest(SimpleTestCase):
 
     def test_places(self):
         doc = {'place_name': '바다식당', 'category_name': '음식점 > 한식 > 육류,고기', 'distance': '1234',
-               'road_address_name': '부산 해운대구', 'place_url': 'https://place.map.kakao.com/1'}
+               'road_address_name': '부산 해운대구', 'place_url': 'https://place.map.kakao.com/1',
+               'x': '129.16', 'y': '35.16'}
         with mock.patch('assistant.nearby.requests.get', return_value=self.fake({'documents': [doc]})) as get:
             found = nearby.places('food', 35.1, 129.1)
             nearby.places('food', 35.1, 129.1)  # 두 번째는 캐시
         self.assertEqual(found, [{'name': '바다식당', 'info': '한식', 'distance': '1.2km', 'address': '부산 해운대구',
-                                  'url': 'https://place.map.kakao.com/1'}])
+                                  'lat': 35.16, 'lng': 129.16, 'url': 'https://place.map.kakao.com/1'}])
         self.assertEqual(get.call_count, 1)
         params = get.call_args.kwargs['params']
         self.assertEqual((params['category_group_code'], params['radius'], params['sort']), ('FD6', 1000, 'distance'))
@@ -691,7 +693,8 @@ class NearbyTest(SimpleTestCase):
                          {'trafficType': 6, 'startName': '오송', 'endName': '부산종합버스터미널'}]},
         ]}}
         found, _ = self.odsay(data)
-        self.assertEqual(found, {'kind': 'intercity', 'end': {'name': '부산역', 'lat': 35.115209, 'lng': 129.042217},
+        self.assertEqual(found, {'kind': 'intercity', 'start': None,  # 출발역 좌표가 없으면 None
+                                 'end': {'name': '부산역', 'lat': 35.115209, 'lng': 129.042217},
                                  'items': [{'name': '열차', 'info': '138분 · 54,400원', 'detail': '서울역 → 부산역'},
                                            {'name': '열차 → 시외버스', 'info': '160분 · 40,000원',
                                             'detail': '서울역 → 오송역, 오송 → 부산종합버스터미널'}]})
@@ -733,3 +736,186 @@ class CleanTest(SimpleTestCase):
         self.assertEqual(len(cond.keyword), search.MAX_KEYWORD)
         self.assertEqual(cond.tags, ['a', 'b'])
         self.assertEqual(search.keyword_words('강릉 커피 축제'), ['강릉', '커피'])
+
+
+def place(name, lat=35.16, lng=129.16, info='한식'):
+    return {'name': name, 'info': info, 'distance': '100m', 'address': '부산 해운대구', 'lat': lat, 'lng': lng,
+            'url': f'https://place.map.kakao.com/{name}'}
+
+
+@override_settings(KAKAO_REST_KEY='kakao-key', ODSAY_API_KEY='odsay-key')
+class PlanTest(APITestCase):
+    """일정 짜기: 서버가 축제·관광명소·식사·숙소·이동으로 하루하루를 채우고 LLM 은 하루 요약만."""
+
+    @classmethod
+    def setUpTestData(cls):
+        today = timezone.localdate()
+        cls.start = today + timedelta(days=3)
+
+        def make(cid, title, play_time, lat, lng, days=10):
+            return Festival.objects.create(content_id=cid, title=title, region='부산', start_date=today,
+                                           end_date=today + timedelta(days=days), map_y=lat, map_x=lng,
+                                           play_time=play_time)
+
+        cls.night = make('p1', '해운대 빛축제', '18:00~23:00', 35.158, 129.160)
+        cls.market = make('p2', '광안리 장터', '10:00~18:00', 35.153, 129.118)
+        cls.far = make('p3', '기장 축제', '11:00~17:00', 35.244, 129.222)
+        Festival.objects.create(content_id='p4', title='서울 축제', region='서울', start_date=today,
+                                end_date=today + timedelta(days=10), map_y=37.5, map_x=127.0)
+
+    def setUp(self):
+        cache.clear()
+        caches['nearby'].clear()
+        self.plan_text = self.patch('assistant.llm.plan_text', return_value=['첫날 요약', '둘째 날 요약', '셋째 날 요약'])
+        self.patch('assistant.llm.describe', return_value={})
+        self.patch('assistant.nearby.places', side_effect=self.places)
+        self.patch('assistant.nearby.area_sights', return_value=[place('제주 명소 1', 33.5, 126.5, '오름'),
+                                                                  place('제주 명소 2', 33.4, 126.3, '해변')])
+        self.patch('assistant.nearby.transit_paths', side_effect=self.transit)
+        self.patch('assistant.nearby.geocode',
+                   side_effect=lambda name, near=None: {'name': name, 'lat': 37.55, 'lng': 126.97})
+
+    def patch(self, target, **kwargs):
+        patcher = mock.patch(target, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    @staticmethod
+    def places(kind, lat, lng):
+        names = {'food': ['식당 A', '식당 B', '식당 C'], 'stay': ['호텔 A', '호텔 B'],
+                 'sight': ['동백섬', '해운대해수욕장', '블루라인파크']}[kind]
+        return [place(f'{name} {lat:.2f}' if kind != 'sight' else name, lat, lng) for name in names]
+
+    @staticmethod
+    def transit(origin, dest):
+        if origin['lat'] > 37:  # 서울에서 부산 (시외)
+            return {'kind': 'intercity', 'items': [{'name': '열차', 'info': '138분 · 54,400원', 'detail': '서울역 → 부산역'}],
+                    'start': {'name': '서울역', 'lat': 37.55, 'lng': 126.97},
+                    'end': {'name': '부산역', 'lat': 35.115, 'lng': 129.042}}
+        if dest.map_y > 37:  # 부산에서 서울
+            return {'kind': 'intercity', 'items': [{'name': '열차', 'info': '140분 · 54,400원', 'detail': '부산역 → 서울역'}],
+                    'start': {'name': '부산역', 'lat': 35.115, 'lng': 129.042},
+                    'end': {'name': '서울역', 'lat': 37.55, 'lng': 126.97}}
+        return {'kind': 'city', 'start': None, 'end': None,
+                'items': [{'name': '1003번', 'info': '40분 · 2,100원', 'detail': f"{origin['name']} → {dest.title}"}]}
+
+    def ask(self, raw, message='서울에서 부산 2박 3일 일정 짜줘', filters=None):
+        with mock.patch('assistant.llm.extract', return_value=raw):
+            return self.client.post(URL, {'message': message, 'filters': filters}, format='json')
+
+    def plan(self, **values):
+        return condition(**{'plan': True, 'regions': ['부산'], 'origin': '서울', 'days': 3,
+                            'start': self.start.isoformat(), **values})
+
+    @staticmethod
+    def titles(data):
+        return [f['title'] for f in data['festivals']]
+
+    def test_asks_what_is_missing(self):
+        cases = [(dict(regions=[]), search.PLAN_ASK_REGION),
+                 (dict(days=None, start=None), search.PLAN_ASK_BOTH),
+                 (dict(days=None), search.PLAN_ASK_DAYS),
+                 (dict(start=None), search.PLAN_ASK_START),
+                 (dict(start=(self.start - timedelta(days=10)).isoformat()), search.PLAN_ASK_START)]  # 지난 날짜
+        for values, (reply, suggestions) in cases:
+            response = self.ask(self.plan(**values))
+            self.assertEqual(response.data['reply'], reply)
+            self.assertEqual(response.data['suggestions'], suggestions)
+            self.assertEqual(response.data['sections'], [])
+            self.assertTrue(response.data['filters']['plan'])  # "2박 3일"처럼 답하면 이어 가도록
+        self.plan_text.assert_not_called()
+        cache.clear()  # 비로그인 분당 5번
+        response = self.ask(self.plan(start=None))
+        self.assertEqual((response.data['filters']['days'], response.data['filters']['origin']), (3, '서울'))
+
+    def test_days_from_range(self):
+        end = (self.start + timedelta(days=1)).isoformat()
+        response = self.ask(self.plan(days=None, end=end))  # "26일부터 27일까지"
+        self.assertEqual(len(response.data['sections']), 2)
+        self.assertEqual(response.data['filters']['days'], 2)
+
+    def test_two_nights(self):
+        response = self.ask(self.plan())
+        data = response.data
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(data['reply'], '서울역에서 출발하는 부산 2박 3일 축제 여행 일정이에요.')  # '서울' → 서울역
+        self.assertEqual(data['chips'][0], '부산')
+        self.assertIn('2박 3일', data['chips'])
+        self.assertEqual([s['text'] for s in data['sections']], ['첫날 요약', '둘째 날 요약', '셋째 날 요약'])
+        self.assertTrue(data['sections'][1]['title'].startswith('2일 차 · '))
+        # 2박 3일은 축제 2개: 가운데 날에, 같은 날 두 번째는 가까운 곳, 저녁 축제는 뒤로
+        self.assertEqual(sorted(self.titles(data)), ['광안리 장터', '해운대 빛축제'])
+        self.assertEqual(data['filters']['shown'], [f['id'] for f in data['festivals']])
+        slots = [[(i['slot'], i['name']) for i in s['items']] for s in data['sections']]
+        self.assertEqual(slots[0][:2], [('이동', '열차'), ('이동', '1003번')])  # 서울 → 부산역 → 첫 장소
+        self.assertEqual(slots[0][2][0], '오후')  # 도착하는 날은 오후에 관광명소 하나
+        self.assertEqual([slot for slot, _ in slots[0][3:]], ['저녁', '숙소'])
+        day2 = slots[1]
+        # 낮 축제는 오후, 저녁 축제는 저녁을 먹고 나서
+        self.assertEqual([slot for slot, _ in day2], ['오후', '이동', '저녁', '저녁', '숙소'])
+        self.assertEqual((day2[0][1], day2[3][1]), ('광안리 장터', '해운대 빛축제'))
+        self.assertEqual([slot for slot, _ in slots[2]], ['오전', '점심', '이동', '이동'])  # 부산역까지, 열차
+        self.assertEqual(slots[2][-1][1], '열차')
+        names = [name for day in slots for slot, name in day if slot in ('점심', '저녁', '숙소')]
+        self.assertEqual(len(names), len(set(names)))  # 같은 식당·숙소는 두 번 넣지 않는다
+        self.assertEqual(data['notes'], [search.NOTE_PLAN_DATA])
+        outline = self.plan_text.call_args.args[1]
+        self.assertEqual(len(outline), 3)
+        self.assertNotIn('이동', [i['slot'] for day in outline for i in day['items']])  # LLM 에는 장소·시간대만
+
+    def test_four_days_and_fill(self):
+        response = self.ask(self.plan(days=4))
+        data = response.data
+        self.assertEqual(len(data['festivals']), 3)  # 3박 4일은 최대 4개, 기간에 열리는 부산 축제는 3개
+        self.assertIn(search.NOTE_PLAN_FILLED, data['notes'])
+        self.assertEqual(len(data['sections']), 4)
+        self.assertEqual([s['text'] for s in data['sections']][3], '')  # LLM 이 3일 치만 답해도 일정은 그대로
+
+    def test_no_festivals_uses_area_sights(self):
+        response = self.ask(self.plan(regions=['제주'], origin=None, days=2))
+        data = response.data
+        self.assertEqual(data['reply'], '제주 1박 2일 여행 일정이에요.')
+        self.assertEqual(data['festivals'], [])
+        self.assertEqual(data['notes'], [search.NOTE_PLAN_NONE, search.NOTE_PLAN_NO_ORIGIN, search.NOTE_PLAN_DATA])
+        self.assertEqual([s['items'][0]['name'] for s in data['sections']], ['제주 명소 1', '제주 명소 2'])
+        self.assertNotIn('이동', [i['slot'] for s in data['sections'] for i in s['items']])  # 출발지가 없으면 오가는 길 없음
+
+    def test_day_trip_and_llm_failure(self):
+        self.plan_text.side_effect = llm.LLMError('timeout')
+        with self.assertLogs('assistant.views', 'WARNING'):
+            response = self.ask(self.plan(days=1))
+        data = response.data
+        self.assertEqual(len(self.titles(data)), 1)  # 당일치기는 축제 1개
+        self.assertEqual([s['text'] for s in data['sections']], [''])
+        items = data['sections'][0]['items']
+        self.assertEqual([items[0]['slot'], items[-1]['slot']], ['이동', '이동'])  # 가고 오는 길
+
+    def test_odsay_problem_note(self):
+        nearby._report('odsay', nearby.FAILED)  # 다른 요청의 실패는 섞이지 않는다
+        with mock.patch('assistant.nearby.transit_paths', side_effect=lambda *a: nearby._report('odsay', nearby.NETWORK)):
+            response = self.ask(self.plan())
+        self.assertEqual(response.data['notes'][0], search.PLAN_ODSAY_PROBLEMS[nearby.NETWORK])
+        move = response.data['sections'][0]['items'][0]
+        self.assertEqual((move['slot'], move['name']), ('이동', '서울역 → 동백섬'))  # 카카오맵 길찾기로 (첫날은 관광명소)
+        self.assertIn('map.kakao.com/link/from/', move['url'])
+
+
+class PlannerTest(SimpleTestCase):
+    def test_quota(self):
+        self.assertEqual([sum(planner.festival_quota(d)) for d in (1, 2, 3, 4)], [1, 2, 2, 4])
+        self.assertEqual(planner.days_text(1), '당일치기')
+        self.assertEqual(planner.days_text(3), '2박 3일')
+
+    def test_evening(self):
+        self.assertTrue(planner.is_evening(mock.Mock(play_time='18:00~23:00')))
+        self.assertTrue(planner.is_evening(mock.Mock(play_time='- 하절기 20:00 / 22:00')))
+        self.assertFalse(planner.is_evening(mock.Mock(play_time='10:00~22:00')))
+        self.assertFalse(planner.is_evening(mock.Mock(play_time='')))
+
+    def test_slots(self):
+        day, night = {'evening': False}, {'evening': True}
+        self.assertEqual(planner._slots([day], 0, 3), ['오후'])  # 도착하는 날
+        self.assertEqual(planner._slots([day, day], 1, 3), ['오전', '오후'])
+        self.assertEqual(planner._slots([day, night, night], 1, 3), ['오후', '저녁', '저녁'])
+        self.assertEqual(planner._slots([day], 2, 3), ['오전'])  # 떠나는 날
+        self.assertEqual(planner._slots([day], 0, 1), ['오후'])  # 당일치기

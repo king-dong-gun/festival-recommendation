@@ -111,3 +111,7 @@ a.as-place:hover strong{color:var(--red)}
 .as-route{height:38px;border-radius:10px;font-size:13px;font-weight:650;display:flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;background:#fff}
 .as-route svg{width:15px;height:15px}
 .as-typing .as-wait{margin-left:6px;font-size:13px;color:var(--muted);font-style:normal}
+/* 여행 일정: 시간대 배지 (오전·점심·오후·저녁·숙소·이동) */
+.as-slot{flex:none;min-width:38px;text-align:center;font-size:11.5px;font-weight:700;padding:3px 7px;border-radius:10px;background:var(--soft);color:var(--peach-ink)}
+.as-place.move{background:#f7f8fa;border-style:dashed}
+.as-place.move .as-slot{background:#e9ebf0;color:#555867}
