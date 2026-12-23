@@ -3,6 +3,7 @@
 // POST /api/assistant/ { message, filters, location } → { reply, chips, festivals, notes, suggestions, filters }
 // '가까운 순'을 물으면 서버가 need_location 으로 답하고, 그때만 브라우저 위치를 받아 다시 묻는다.
 // 위치는 이 화면에서만 들고 있고 서버는 거리 계산에만 쓴다 (LLM 에 보내지 않음).
+// 대화(와 창이 열려 있었는지)는 서버에 저장하지 않고 이 탭의 sessionStorage 에만 둔다: 새로고침해도 남고, 탭을 닫거나 로그인·로그아웃하면 지워진다.
 import { ref, nextTick, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { post } from '../api'
@@ -30,6 +31,49 @@ const open = ref(false),
   body = ref(),
   field = ref()
 
+// 대화 보관 (위치는 담지 않음). owner 는 토큰을 그대로 두지 않으려고 짧게 바꾼 값
+const STORE = 'festival-assistant',
+  KEEP = 40
+function owner() {
+  const key = session.key || ''
+  let hash = 0
+  for (const c of key) hash = (hash * 31 + c.charCodeAt(0)) | 0
+  return key ? String(hash) : 'guest'
+}
+function restore() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORE))
+    if (saved?.owner !== owner()) return
+    const list = saved.messages || []
+    if (list[list.length - 1]?.role === 'user') list.pop() // 답을 받기 전에 새로고침한 질문은 뺀다
+    messages.value = list
+    filters.value = saved.filters || null
+    open.value = !!saved.open
+    if (open.value) scrollEnd()
+  } catch {
+    sessionStorage.removeItem(STORE)
+  }
+}
+function save() {
+  try {
+    const kept = messages.value.slice(-KEEP)
+    sessionStorage.setItem(STORE, JSON.stringify({ owner: owner(), open: open.value, messages: kept, filters: filters.value }))
+  } catch {
+    // 저장 공간이 모자라도 대화는 그대로 이어 간다
+  }
+}
+restore()
+watch([messages, filters, open], save, { deep: true })
+// 로그인·로그아웃하면 다른 사람의 대화가 보이지 않게 비운다
+watch(
+  () => session.key,
+  () => {
+    messages.value = []
+    filters.value = null
+    sessionStorage.removeItem(STORE)
+  },
+)
+
 const district = (f) => f.address?.split(' ')[1] || ''
 const km = (f) => f.reasons?.find((r) => r.endsWith('km'))  // 가까운 순일 때 접힌 줄에도 거리 표시
 const mapLink = (f) =>
@@ -44,7 +88,10 @@ async function scrollEnd() {
 }
 function toggle() {
   open.value = !open.value
-  if (open.value) nextTick(() => field.value?.focus())
+  if (open.value) {
+    nextTick(() => field.value?.focus())
+    if (messages.value.length) scrollEnd() // 이어 온 대화가 있으면 마지막 답으로
+  }
 }
 function reset() {
   messages.value = []
