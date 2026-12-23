@@ -4,7 +4,7 @@
 // '가까운 순'을 물으면 서버가 need_location 으로 답하고, 그때만 브라우저 위치를 받아 다시 묻는다.
 // 위치는 이 화면에서만 들고 있고 서버는 거리 계산에만 쓴다 (LLM 에 보내지 않음).
 import { ref, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, RouterLink } from 'vue-router'
 import { post } from '../api'
 import { useSession } from '../stores/session'
 import { dates, state, feeLabel } from '../composables/data'
@@ -16,6 +16,7 @@ const EXAMPLES = [
   { text: '이번 주말에 갈 만한 무료 축제' },
   { text: '부산 야경 축제 추천해줘' },
   { text: '아이랑 갈 만한 체험 축제' },
+  { text: '서울에서 부산으로 1박 2일 축제 여행 일정 짜줘' },
   { text: '내가 찜한 축제와 비슷한 축제', login: true },
 ]
 const session = useSession(),
@@ -68,9 +69,15 @@ function failText(e) {
   if (status === 503) return '도우미가 잠시 쉬고 있어요. 조금 뒤에 다시 물어봐 주세요.'
   return e.response ? '답을 만들지 못했어요. 다시 물어봐 주세요.' : '서버에 연결할 수 없어요.'
 }
-// 버스 노선은 국토교통부 API 가 느려서(처음 묻는 경로는 10초 넘게) 3초가 지나면 안내를 띄운다
-const TRANSIT_WORDS = /가는\s*(방법|길|법)|버스|교통|지하철|주차|어떻게\s*가/
-const WAIT_TEXT = '버스 정보를 찾는 중이에요'
+// 길찾기·일정은 외부 API 를 여러 번 불러서 3초가 지나면 안내를 띄운다
+const WAITS = [
+  [/일정|코스|여행\s*계획|\d\s*박|당일치기/, '일정을 짜는 중이에요'],
+  [/가는\s*(방법|길|법)|버스|교통|지하철|주차|어떻게\s*가/, '길을 찾는 중이에요'],
+]
+// 일정·주변 정보 항목 링크: 축제는 사이트 안 상세(/festivals/1), 장소는 카카오맵 새 창
+const placeTag = (p) => (!p.url ? 'div' : p.url.startsWith('/') ? RouterLink : 'a')
+const placeAttrs = (p) =>
+  !p.url ? {} : p.url.startsWith('/') ? { to: p.url } : { href: p.url, target: '_blank', rel: 'noopener' }
 const waitText = ref('')
 let waitTimer
 async function ask(text = input.value) {
@@ -80,7 +87,8 @@ async function ask(text = input.value) {
   messages.value.push({ role: 'user', text: message })
   loading.value = true
   waitText.value = ''
-  if (TRANSIT_WORDS.test(message)) waitTimer = setTimeout(() => (waitText.value = WAIT_TEXT), 3000)
+  const wait = WAITS.find(([words]) => words.test(message))
+  if (wait) waitTimer = setTimeout(() => (waitText.value = wait[1]), 3000)
   scrollEnd()
   try {
     let data = await post('assistant/', { message, filters: filters.value, location: location.value })
@@ -193,19 +201,15 @@ watch(
               <Icon name="down" class="as-fold" />
             </button>
           </section>
-          <!-- 주변 정보: 가는 방법(버스·지하철·주차), 음식점·카페·숙소 (카카오·TAGO 실제 데이터) -->
+          <!-- 주변 정보(가는 방법, 음식점·카페·숙소)와 여행 일정(하루마다 시간대·장소): 카카오·ODsay 실제 데이터 -->
           <section v-for="s in m.sections || []" :key="s.title" class="as-item as-places">
             <h3 class="as-item-title">{{ s.title }}</h3>
+            <p v-if="s.text" class="as-item-text">{{ s.text }}</p>
             <p v-if="!s.items.length && s.empty" class="as-item-text">{{ s.empty }}</p>
             <ol v-if="s.items.length">
-              <li v-for="p in s.items" :key="p.name">
-                <component
-                  :is="p.url ? 'a' : 'div'"
-                  class="as-place"
-                  :href="p.url"
-                  :target="p.url ? '_blank' : undefined"
-                  :rel="p.url ? 'noopener' : undefined"
-                >
+              <li v-for="(p, k) in s.items" :key="k">
+                <component :is="placeTag(p)" class="as-place" :class="{ move: p.slot === '이동' }" v-bind="placeAttrs(p)">
+                  <span v-if="p.slot" class="as-slot">{{ p.slot }}</span>
                   <span class="as-place-copy"
                     ><strong>{{ p.name }}</strong
                     ><small v-if="p.info || p.address">{{ [p.info, p.address].filter(Boolean).join(' · ') }}</small

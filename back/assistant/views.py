@@ -42,7 +42,10 @@ class AssistantView(APIView):
              실패하면 소개 첫 문장·맞은 조건으로 대신한다 (이때는 503 을 내지 않는다)
              주변 정보("○○축제 근처 음식점", "동대구역에서 가는 방법")면 축제 1개 + sections[]
                sections[] { title, items[{ name, info, distance?, address?, url?, detail? }], empty, link? }
-               카카오 로컬·TAGO 실제 데이터만 쓴다 (LLM 은 질문 해석만)
+               카카오 로컬·ODsay·TAGO 실제 데이터만 쓴다 (LLM 은 질문 해석만)
+             일정 짜기("서울에서 부산 2박 3일 일정 짜줘")면 지역·기간·출발일이 빠졌을 때 되묻고,
+               다 있으면 넣은 축제 + 하루마다 section { title: '1일 차 · 12/26(토)', text: 하루 요약(LLM), items[] }
+               items[] 에 slot(오전·점심·오후·저녁·숙소·이동) 이 붙는다. 장소·경로는 서버가 실제 데이터로 정한다
              filters.shown: 직전에 보여 준 축제 id ("거기", "2번"을 알아듣는 데 쓰고 LLM 에는 보내지 않는다)
              가까운 순인데 location 이 없으면 need_location: true
              → 프론트가 위치를 받아 { message, filters: 그 답의 filters, location, reuse: true } 로 다시 요청 (LLM 생략)
@@ -73,11 +76,25 @@ class AssistantView(APIView):
         location = (location['lat'], location['lng']) if location else None
         result = search.answer(raw, previous, request.user, today, location)
         cond = result.pop('conditions', None)
+        outline = result.pop('plan_input', None)
+        if outline:
+            self.plan_text(message, result['sections'], outline)
         if result.pop('describe', True) and result['festivals']:
             self.describe(message, result['festivals'], cond)
         result['festivals'] = AssistantFestivalSerializer(
             result['festivals'], many=True, context=bookmark_context(request)).data
         return Response(result)
+
+    @staticmethod
+    def plan_text(message, sections, outline):
+        """하루마다 요약 문장 (LLM). 실패하면 요약 없이 일정만 보여 준다."""
+        try:
+            lines = llm.plan_text(message, outline)
+        except llm.LLMError as error:
+            logger.warning('축제 도우미 일정 LLM 호출 실패: %s', error)
+            return
+        for section, line in zip(sections, lines):
+            section['text'] = line
 
     @staticmethod
     def describe(message, festivals, cond):
