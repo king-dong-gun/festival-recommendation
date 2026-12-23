@@ -157,6 +157,7 @@ function color(v) {
                 v-for="r in regions"
                 :key="'label' + r.name"
                 class="pin"
+                :data-region="r.name"
                 :class="{ on: region === r.name }"
                 :style="{ left: (r.x / 440) * 100 + '%', top: (r.y / 406) * 100 + '%' }"
                 >{{ r.name }}<b>{{ data.counts[r.name] || 0 }}</b></span
