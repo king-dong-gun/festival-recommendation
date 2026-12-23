@@ -20,8 +20,6 @@
 .as-label{justify-self:start;font-size:12.5px;font-weight:700;color:var(--muted)}
 .as-example{justify-self:stretch;justify-content:space-between;height:46px;padding:0 14px;border-radius:14px;border:1px solid #e1e2e8;background:#fff;font-size:14px;font-weight:600;text-align:left}
 .as-example:hover{border-color:#ffc2b2;background:#fff4f0}
-.as-info{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:12px 14px;border-radius:14px;background:#f3f4f7;font-size:12.5px;line-height:1.55;color:#555867;text-align:left}
-.as-info svg{width:16px;height:16px;margin-top:2px}
 .as-user{align-self:flex-end;max-width:80%;background:var(--ink);color:#fff;padding:10px 14px;border-radius:16px 16px 4px 16px;font-size:14.5px;line-height:1.5;white-space:pre-line}
 .as-bot{display:flex;flex-direction:column;gap:10px}
 .as-reply{font-size:14.5px;line-height:1.6;white-space:pre-line}

@@ -146,9 +146,6 @@ watch(
         <button v-for="ex in EXAMPLES" :key="ex.text" type="button" class="as-example" @click="ask(ex.text)">
           {{ ex.text }}<span v-if="ex.login && !session.key" class="reason r">로그인</span>
         </button>
-        <p class="as-info">
-          <Icon name="info" /><span>일정 짜기는 아직 도와드리기 어려워요.</span>
-        </p>
       </div>
 
       <template v-for="(m, i) in messages" :key="i">
