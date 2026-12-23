@@ -2,7 +2,7 @@
 축제 도우미: LLM 이 뽑은 조건을 검증하고, 우리 DB 에서 축제를 찾아 답을 만든다.
 
 1) clean(): LLM 응답·직전 조건을 허용된 값만 남긴다 (지역·테마는 목록에 있는 것만, 날짜는 형식 검사)
-2) 검색: 조건으로 거르고 정렬해 최대 6개
+2) 검색: 조건으로 거르고 정렬해 기본 3개 (몇 개를 말했으면 그 개수, 최대 6개)
      sort  default 진행 중·가까운 날짜 순 (60일 넘는 상설 행사는 뒤로)
            popular 찜 많은 순 / soon 시작일 순 / reviews 후기 많은 순
            distance 내 위치에서 가까운 순 (위치는 프론트가 브라우저에서 받아 보내고, LLM 에는 보내지 않는다)
@@ -11,7 +11,10 @@
 3) 결과가 없으면 조건을 하나씩 풀어서 다시 찾는다
      날짜를 말했으면 같은 조건으로 작년 같은 시기 → 테마 → 키워드 → 무료 → 지역 순으로 뺀다
 4) 답 문장·안내·이어서 물어볼 말은 템플릿으로 만든다 (LLM 이 축제 정보를 지어내지 않게)
+5) 축제마다 한 줄 설명(summary)·추천 이유(reason)는 views 가 llm.describe() 로 받아 덮어쓴다.
+   여기서는 LLM 이 실패해도 보여 줄 기본 문장(소개 첫 문장, 맞은 조건)을 붙여 둔다.
 """
+import re
 
 import calendar
 import math
@@ -23,7 +26,8 @@ from django.db.models import Count, Q
 from festivals import recommendations
 from festivals.models import REGIONS, Festival, Tag
 
-LIMIT = 6
+DEFAULT_COUNT = 3
+MAX_COUNT = 6
 MAX_TAGS = 2
 MAX_KEYWORD = 30
 MAX_LABEL = 12
@@ -54,6 +58,10 @@ NOTE_PARTIAL = '일부 유료로 표시된 축제는 체험·공연 일부에 �
 NOTE_UNKNOWN = '요금 정보가 없는 축제는 공연·체험마다 요금이 다를 수 있어요. 자세히 보기에서 확인해 주세요.'
 NOTE_DISTANCE = '거리는 내 위치에서 축제장까지의 직선거리예요.'
 NEED_LOCATION = '내 위치를 알려 주시면 가까운 순으로 찾아 드릴게요.'
+NOTE_MAX_COUNT = f'한 번에 {MAX_COUNT}개까지 보여 드려요.'
+FEE_TEXT = {'free': '무료', 'partial': '일부 유료', 'paid': '유료', 'unknown': '요금 정보 없음'}
+MAX_OVERVIEW = 500
+MAX_PROGRAM = 200
 NOTE_LAST_YEAR = '이 시기 일정이 아직 올라오지 않아 작년 같은 시기에 열린 축제를 보여 드려요. 올해 날짜는 바뀔 수 있어요.'
 
 
@@ -65,6 +73,7 @@ class Conditions:
     date_label: str = None
     tags: list = field(default_factory=list)
     keyword: str = None
+    count: int = None  # 보여 줄 개수 (말하지 않았으면 None → DEFAULT_COUNT)
     fee: str = None  # free / partial / paid / None
     sort: str = 'default'
     basis: str = None
@@ -78,6 +87,7 @@ class Conditions:
             'date_label': self.date_label,
             'tags': self.tags,
             'keyword': self.keyword,
+            'count': self.count,
             'fee': self.fee,
             'sort': self.sort,
             'basis': self.basis,
@@ -130,6 +140,12 @@ def _names(value, allowed, limit=None):
     return names[:limit] if limit else names
 
 
+def _count(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return min(value, MAX_COUNT)
+
+
 def clean(raw, tag_names):
     """LLM 응답이나 프론트가 보낸 직전 조건 → 허용된 값만 남긴 Conditions."""
     if not isinstance(raw, dict):
@@ -152,6 +168,7 @@ def clean(raw, tag_names):
         date_label=_text(raw.get('date_label'), MAX_LABEL) if start else None,
         tags=_names(raw.get('tags'), tag_names, MAX_TAGS),
         keyword=_text(raw.get('keyword'), MAX_KEYWORD),
+        count=_count(raw.get('count')),
         fee=raw.get('fee') if raw.get('fee') in FEES else ('free' if raw.get('free') is True else None),
         sort=sort,
         basis=basis,
@@ -251,8 +268,8 @@ def _rank(festivals, cond, pref, today):
     return ranked
 
 
-def _pick(ranked, pref):
-    """같은 축제(연도·회차만 다른 것)는 하나만, 찜·후기 기준이면 이미 본 축제는 빼고 최대 LIMIT 개."""
+def _pick(ranked, pref, limit):
+    """같은 축제(연도·회차만 다른 것)는 하나만, 찜·후기 기준이면 이미 본 축제는 빼고 최대 limit 개."""
     seen_ids = set(pref.seen_ids) if pref else set()
     seen_titles = set(pref.seen_titles) if pref else set()
     results = []
@@ -262,7 +279,7 @@ def _pick(ranked, pref):
             continue
         seen_titles.add(key)
         results.append(festival)
-        if len(results) == LIMIT:
+        if len(results) == limit:
             break
     return results
 
@@ -273,7 +290,7 @@ def _search(cond, pref, today, start, end):
         queryset = queryset.annotate(saves=Count('bookmarks', distinct=True))
     elif pref is None and cond.sort == 'reviews':
         queryset = queryset.annotate(reviews=Count('posts', filter=Q(posts__category='review'), distinct=True))
-    return _pick(_rank(queryset, cond, pref, today), pref)
+    return _pick(_rank(queryset, cond, pref, today), pref, cond.count or DEFAULT_COUNT)
 
 
 def _relaxations(cond):
@@ -326,6 +343,40 @@ def basis_preference(user, basis):
 
 
 # ---------- 답 만들기 ----------
+
+def _first_sentence(text, limit=60):
+    """소개글 첫 문장 (너무 길면 자르고 …)."""
+    text = ' '.join((text or '').split())
+    if not text:
+        return None
+    match = re.match(r'.+?(?:다\.|요\.|[.!?])(?=\s|$)', text)
+    sentence = match.group(0) if match else text
+    return sentence if len(sentence) <= limit else sentence[:limit - 1].rstrip() + '…'
+
+
+def fallback_lines(festival, cond):
+    """LLM 설명이 없을 때 쓰는 한 줄 설명·추천 이유."""
+    summary = _first_sentence(festival.overview) or f'{festival.event_place or festival.region}에서 열리는 축제예요.'
+    matched = [c for c in cond.chips() if c != SORTS.get(cond.sort)] + list(festival.reasons)
+    reason = f"{', '.join(matched)} 조건에 맞아요." if matched else '지금 갈 수 있는 축제예요.'
+    return summary, reason
+
+
+def describe_input(festivals, cond):
+    """llm.describe() 에 보낼 공개 축제 정보 (회원 정보·위치는 넣지 않는다)."""
+    chips = [c for c in cond.chips() if c != SORTS.get(cond.sort)]
+    return [{
+        'id': f.pk,
+        'title': f.title,
+        'region': f.region,
+        'period': f'{f.start_date.isoformat()} ~ {f.end_date.isoformat()}',
+        'place': f.event_place or f.address or '',
+        'fee': FEE_TEXT.get(f.fee_type, ''),
+        'tags': [t.name for t in f.tags.all()],
+        'overview': ' '.join((f.overview or '').split())[:MAX_OVERVIEW],
+        'program': ' '.join((f.program or '').split())[:MAX_PROGRAM],
+        'matched': chips + list(f.reasons),
+    } for f in festivals]
 
 def _suggestions(cond, user):
     candidates = []
@@ -411,6 +462,12 @@ def answer(raw, previous, user, today, location=None):
         notes.append(NOTE_UNKNOWN)
     if raw.get('transit') is True:
         notes.append(NOTE_TRANSIT)
+    if isinstance(raw.get('count'), int) and not isinstance(raw.get('count'), bool) and raw['count'] > MAX_COUNT:
+        notes.append(NOTE_MAX_COUNT)
+    elif cond.count and len(festivals) < cond.count:
+        notes.append(f'조건에 맞는 축제가 {len(festivals)}개뿐이에요.')
+    for festival in festivals:
+        festival.summary, festival.reason = fallback_lines(festival, cond)
     if cond.sort == 'distance' and not cond.basis:
         notes.append(NOTE_DISTANCE)
     return {
@@ -420,4 +477,5 @@ def answer(raw, previous, user, today, location=None):
         'notes': notes,
         'suggestions': _suggestions(cond, user),
         'filters': cond.to_json(),
+        'conditions': cond,  # views 가 llm.describe() 입력을 만들 때 쓰고 응답에서는 뺀다
     }

@@ -52,6 +52,15 @@ class AssistantAPITest(APITestCase):
 
     def setUp(self):
         cache.clear()  # 요청 횟수 제한 초기화
+        # 설명 LLM 은 기본으로 빈 답 (기본 문장 사용). 설명을 확인하는 테스트는 따로 덮어쓴다.
+        patcher = mock.patch('assistant.llm.describe', return_value={})
+        self.describe = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make_many(self, count):
+        for i in range(count):
+            Festival.objects.create(content_id=f'm{i}', title=f'대구 축제 {i}', region='대구',
+                                    start_date=self.today, end_date=self.today + timedelta(days=3 + i))
 
     def ask(self, raw, message='축제 알려줘', filters=None, login=False, location=None):
         if login:
@@ -247,6 +256,61 @@ class AssistantAPITest(APITestCase):
             response = self.client.post(URL, body, format='json')
             self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, body)
 
+    def test_default_count_is_three(self):
+        self.make_many(5)
+        response, _ = self.ask(condition(regions=['대구']))
+        self.assertEqual(len(response.data['festivals']), search.DEFAULT_COUNT)
+        self.assertIsNone(response.data['filters']['count'])
+
+    def test_count_from_question(self):
+        self.make_many(8)
+        response, _ = self.ask(condition(regions=['대구'], count=5))
+        self.assertEqual(len(response.data['festivals']), 5)
+        self.assertEqual(response.data['filters']['count'], 5)  # 이어서 물어도 개수 유지
+        response, _ = self.ask(condition(regions=['대구'], count=10))
+        self.assertEqual(len(response.data['festivals']), search.MAX_COUNT)
+        self.assertIn(search.NOTE_MAX_COUNT, response.data['notes'])
+
+    def test_fewer_than_count(self):
+        response, _ = self.ask(condition(regions=['부산'], count=5))
+        self.assertEqual(len(response.data['festivals']), 2)
+        self.assertIn('조건에 맞는 축제가 2개뿐이에요.', response.data['notes'])
+
+    def test_describe_lines(self):
+        Festival.objects.filter(pk=self.busan_night.pk).update(overview='부산 바다를 빛으로 수놓는 축제입니다. 둘째 문장.')
+        self.describe.return_value = {
+            self.busan_night.pk: {'summary': '바다 위 조명을 걷는 축제예요.', 'reason': '부산 야경을 찾으셔서 골랐어요.'},
+            999: {'summary': '없는 축제'},
+        }
+        response, _ = self.ask(condition(regions=['부산'], tags=['야경']), message='부산 야경 축제', login=True)
+        card = response.data['festivals'][0]
+        self.assertEqual(card['summary'], '바다 위 조명을 걷는 축제예요.')
+        self.assertEqual(card['reason'], '부산 야경을 찾으셔서 골랐어요.')
+        message, festivals = self.describe.call_args.args
+        self.assertEqual(message, '부산 야경 축제')
+        sent = festivals[0]
+        self.assertEqual(sent['id'], self.busan_night.pk)
+        self.assertIn('빛으로 수놓는', sent['overview'])
+        self.assertIn('부산', sent['matched'])
+        for private in ('fan', '팬', 'fan@example.com'):  # 회원 정보는 보내지 않는다
+            self.assertNotIn(private, str(festivals))
+
+    def test_describe_fallback(self):
+        Festival.objects.filter(pk=self.busan_night.pk).update(overview='부산 바다를 빛으로 수놓는 축제입니다. 둘째 문장.')
+        self.describe.side_effect = llm.LLMError('timeout')
+        with self.assertLogs('assistant.views', 'WARNING'):
+            response, _ = self.ask(condition(regions=['부산'], tags=['야경']))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)  # 설명만 실패하면 503 이 아니다
+        card = response.data['festivals'][0]
+        self.assertEqual(card['summary'], '부산 바다를 빛으로 수놓는 축제입니다.')
+        self.assertEqual(card['reason'], '부산, #야경 조건에 맞아요.')
+        food = self.ask(condition(regions=['부산'], tags=['먹거리']))[0].data['festivals'][0]
+        self.assertEqual(food['summary'], '부산에서 열리는 축제예요.')  # 소개가 없으면 장소로
+
+    def test_no_describe_without_results(self):
+        self.ask(condition(regions=['제주'], start='2020-01-01', end='2020-01-02'))
+        self.describe.assert_not_called()
+
     def test_llm_error(self):
         with mock.patch('assistant.llm.extract', side_effect=llm.LLMError('timeout')), \
                 self.assertLogs('assistant.views', 'WARNING'):
@@ -301,8 +365,25 @@ class ExtractTest(SimpleTestCase):
         with self.assertRaises(llm.LLMError):
             self.call(self.fake('{}'))
 
+    def test_describe(self):
+        festivals = [{'id': 1, 'title': '부산 빛축제'}, {'id': 2, 'title': '서울 빛초롱'}]
+        content = ('{"items": [{"id": 1, "summary": "  바다 위   조명 축제예요. ", "reason": "야경이라서요."},'
+                   ' {"id": 2, "summary": "", "reason": "' + '가' * 100 + '"}, {"id": 3, "summary": "지어낸 축제"}]}')
+        with mock.patch('assistant.llm.requests.post', return_value=self.fake(content)) as post:
+            result = llm.describe('야경 축제', festivals)
+        self.assertEqual(result[1], {'summary': '바다 위 조명 축제예요.', 'reason': '야경이라서요.'})
+        self.assertEqual(result[2], {'reason': '가' * llm.MAX_SUMMARY})  # 빈 설명은 빼고 길면 자른다
+        self.assertNotIn(3, result)  # 보내지 않은 축제는 버린다
+        self.assertIn('서울 빛초롱', post.call_args.kwargs['json']['messages'][1]['content'])
+        with mock.patch('assistant.llm.requests.post', return_value=self.fake('{"answer": "x"}')),                 self.assertRaises(llm.LLMError):
+            llm.describe('야경 축제', festivals)
+
 
 class CleanTest(SimpleTestCase):
+    def test_count(self):
+        for raw, expected in ((5, 5), (9, search.MAX_COUNT), (0, None), (True, None), ('3', None), (None, None)):
+            self.assertEqual(search.clean({'count': raw}, set()).count, expected, raw)
+
     def test_dates(self):
         cond = search.clean({'start': '2026-12-31', 'end': '2026-12-01'}, set())
         self.assertEqual((cond.start.day, cond.end.day), (1, 31))  # 순서가 바뀌면 바로잡는다

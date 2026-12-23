@@ -152,8 +152,11 @@ watch(
           <div v-if="m.chips?.length" class="as-chips">
             <span v-for="c in m.chips" :key="c">{{ c }}</span>
           </div>
-          <!-- 처음엔 모두 접힌 줄, 누른 축제 하나만 펼쳐서 버튼까지 보여 준다 -->
-          <template v-for="f in m.festivals || []" :key="f.id">
+          <!-- 번호·이름·한 줄 설명·추천 이유 다음에 카드. 카드는 처음엔 접힌 줄, 누른 것 하나만 펼친다 -->
+          <section v-for="(f, n) in m.festivals || []" :key="f.id" class="as-item">
+            <h3 class="as-item-title"><b>{{ n + 1 }}.</b> {{ f.title }}</h3>
+            <p v-if="f.summary" class="as-item-text">{{ f.summary }}</p>
+            <p v-if="f.reason" class="as-item-why"><span>추천 이유</span>{{ f.reason }}</p>
             <article v-if="m.open === f.id" class="as-card">
               <button type="button" class="as-card-top" aria-expanded="true" @click="m.open = null">
                 <Photo :src="f.image_url" :alt="f.title" />
@@ -186,7 +189,7 @@ watch(
               <span v-if="feeLabel(f)" :class="['reason r', f.fee_type]">{{ feeLabel(f) }}</span>
               <Icon name="down" class="as-fold" />
             </button>
-          </template>
+          </section>
           <p v-for="note in m.notes || []" :key="note" class="as-note"><Icon name="info" />{{ note }}</p>
         </div>
       </template>
