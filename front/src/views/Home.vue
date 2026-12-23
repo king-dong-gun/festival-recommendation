@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import SearchBar from '../components/SearchBar.vue'
 import Themes from '../components/Themes.vue'
@@ -58,10 +58,36 @@ function move(direction) {
 }
 onMounted(startAuto)
 onBeforeUnmount(() => clearInterval(timer))
+
+// 메인 그림은 계절(기상청 기준 3개월)마다 바뀐다: assets/theme/hero-spring·summer·autumn·winter
+// 그림 파일이 없는 계절은 기본 그림(hero.png)을 그대로 쓴다.
+const SEASONS = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter']
+const HEROES = import.meta.glob('../assets/theme/hero-*.{webp,png,jpg}', { eager: true, import: 'default' })
+const heroOf = (name) => Object.entries(HEROES).find(([path]) => path.includes(`hero-${name}.`))?.[1]
+const season = ref(SEASONS[new Date().getMonth()]) // 오늘 날짜는 브라우저(PC) 시계 기준
+const heroStyle = computed(() => {
+  const file = heroOf(season.value)
+  return file ? { '--hero-img': `url(${file})` } : {}
+})
+// 시연용: 개발 서버(npm run dev)에서만 오른쪽 위에 계절 버튼을 보여 준다. 빌드하면 빠진다.
+const SEASON_DEMO = import.meta.env.DEV
+const SEASON_NAMES = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' }
 </script>
 <template>
   <main>
-    <section class="hero" :class="{ me: session.user }">
+    <section class="hero" :class="[season, { me: session.user }]" :style="heroStyle">
+      <div v-if="SEASON_DEMO" class="season-demo" role="group" aria-label="시연용 계절 바꾸기">
+        <button
+          v-for="(name, key) in SEASON_NAMES"
+          :key="key"
+          type="button"
+          :class="{ on: season === key }"
+          :aria-pressed="season === key"
+          @click="season = key"
+        >
+          {{ name }}
+        </button>
+      </div>
       <div class="wrap">
         <h1 v-if="session.user">
           <em>{{ session.user.nickname }}</em
