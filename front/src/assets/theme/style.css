@@ -20,7 +20,11 @@ nav button:hover,[aria-current=page],#action:hover,.themes button:hover,.card:ho
 .saved{margin-left:auto;border:1px solid #e5e6eb;padding:11px 18px;border-radius:40px;font-weight:650;font-size:15px}
 .saved svg{width:19px;height:19px}
 .saved b,em{font-style:normal;color:var(--red)}
-.hero{background:linear-gradient(90deg,#fff1ddfa 1%,#ffeedad9 32%,#ffe6c900 57%),url(hero.png) center 43%/cover;height:clamp(340px,28vw,470px)}
+.hero{background:linear-gradient(90deg,#fff1ddfa 1%,#ffeedad9 32%,#ffe6c900 57%),var(--hero-img,url(hero.png)) center 43%/cover;height:clamp(340px,28vw,470px)}
+.hero{position:relative}
+.season-demo{position:absolute;top:14px;right:16px;z-index:2;display:flex;gap:2px;padding:4px;border-radius:999px;background:#ffffffd9;box-shadow:0 4px 14px #3222171f;backdrop-filter:blur(6px)}
+.season-demo button{padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;color:#6b5a50}
+.season-demo button.on{background:#ff5a2c;color:white}
 .hero .wrap{display:flex;height:100%;flex-direction:column;justify-content:center;padding-bottom:40px}
 h1{font-size:clamp(44px,4.15vw,68px);letter-spacing:-.055em;line-height:1.16;font-weight:820;color:#242437}
 h1 span{display:inline-flex!important;vertical-align:top}
@@ -125,7 +129,7 @@ body:has(dialog[open]){overflow:hidden}
   .brand{justify-self:start;font-size:22px}.brand svg{width:31px;height:31px}
   nav{grid-area:2/1/3/3;height:46px;font-size:15px;gap:24px}
   .saved{padding:7px 12px;font-size:13px}.saved svg{width:16px;height:16px}
-  .hero{height:284px;background:linear-gradient(115deg,#ffeddbee 3%,#ffe5c894 32%,transparent 65%),url(hero.png) 72% center/cover}
+  .hero{height:284px;background:linear-gradient(115deg,#ffeddbee 3%,#ffe5c894 32%,transparent 65%),var(--hero-img,url(hero.png)) 72% center/cover}
   .hero .wrap{justify-content:start;padding:32px 0 0}
   h1{font-size:clamp(30px,7.8vw,40px)}.hero p{display:none}
   form:where(#search){display:grid;grid-template-columns:1fr 1fr;gap:12px 0;margin-top:-46px;height:auto;padding:14px;border-radius:18px}
