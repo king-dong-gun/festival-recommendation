@@ -320,6 +320,12 @@ class AccountManageAPITest(APITestCase):
         self.assertFalse(self.check(email='FESTA@example.com').data['available'])
         self.assertTrue(self.check(email='new@example.com').data['available'])
 
+    def test_check_message(self):
+        self.assertEqual(self.check(username='FESTIVAL_LOVER').data['message'], '이미 사용 중인 아이디예요.')
+        self.assertEqual(self.check(username='new_user').data['message'], '사용할 수 있는 아이디예요.')
+        self.assertEqual(self.check(nickname='축제러버').data['message'], '이미 사용 중인 닉네임이에요.')
+        self.assertEqual(self.check(email='new@example.com').data['message'], '사용할 수 있는 이메일이에요.')
+
     def test_check_excludes_me_when_logged_in(self):
         self.login()
         self.assertTrue(self.check(nickname='축제러버').data['available'])
