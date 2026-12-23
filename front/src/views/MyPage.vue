@@ -15,7 +15,11 @@ const router = useRouter(),
   form = ref({}),
   prefs = ref(),
   busy = ref(false),
-  msg = ref('')
+  msg = ref(''),
+  tab = ref('review')
+// 내가 쓴 글 탭 (축제 찾기 지역 칩과 같은 모양)
+const TABS = { review: '후기', free: '자유글' },
+  EMPTY = { review: '아직 작성한 후기가 없어요.', free: '아직 작성한 자유글이 없어요.' }
 const {
   result: data,
   loading,
@@ -24,16 +28,17 @@ const {
 } = useData(
   () => true,
   async (_, signal) => {
-    const [, saved, reviews] = await Promise.all([
+    const [, saved, review, free] = await Promise.all([
       s.refresh(),
       get('festivals/', { bookmarked: 'me', page_size: 6 }, signal),
       get('posts/', { category: 'review', author: 'me' }, signal),
+      get('posts/', { category: 'free', author: 'me' }, signal),
     ])
     prefs.value = {
       preferred_regions: [...s.user.preferred_regions],
       preferred_tags: [...s.user.preferred_tags],
     }
-    return { saved: saved.results, reviews: reviews.results }
+    return { saved: saved.results, posts: { review, free } }
   },
 )
 function open(type) {
@@ -124,11 +129,28 @@ async function save(type) {
           </section>
           <section class="panel-card">
             <div class="title">
-              <h2>내가 쓴 후기</h2>
-              <RouterLink to="/community/write">후기 쓰기 ›</RouterLink>
+              <h2>내가 쓴 글</h2>
+              <RouterLink :to="'/community/write?category=' + tab">{{ TABS[tab] }} 쓰기 ›</RouterLink>
             </div>
-            <PostRow v-for="p in data.reviews" :key="p.id" :post="p" />
-            <p v-if="!data.reviews.length" class="empty-box">아직 작성한 후기가 없어요.</p>
+            <div class="chips my-tabs">
+              <button
+                v-for="(label, k) in TABS"
+                :key="k"
+                class="chip"
+                :aria-pressed="tab === k"
+                @click="tab = k"
+              >
+                {{ label }} {{ data.posts[k].count }}
+              </button>
+            </div>
+            <PostRow v-for="p in data.posts[tab].results" :key="p.id" :post="p" />
+            <p v-if="!data.posts[tab].count" class="empty-box">{{ EMPTY[tab] }}</p>
+            <RouterLink
+              v-else-if="data.posts[tab].count > data.posts[tab].results.length"
+              class="more-link"
+              :to="'/community?author=me&category=' + tab"
+              >{{ TABS[tab] }} 전체보기 ›</RouterLink
+            >
           </section>
         </div>
       </div></LoadState
