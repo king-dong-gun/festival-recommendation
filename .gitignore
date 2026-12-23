@@ -59,3 +59,6 @@ desktop.ini
 
 # TourAPI 수집 캐시 (중간 산출물)
 back/festivals/data/
+
+# ===== 대외비 자료 (SSAFY 배포 템플릿 등) =====
+docs/*.pdf
