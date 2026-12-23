@@ -16,41 +16,41 @@
 
 ### 1-1. 요구사항 구현 정도
 
-| 번호 | 요구사항 | 구현 내용 | 상태 |
-| --- | --- | --- | --- |
-| F1301 | 축제 추천 | 선호 지역·테마 + 찜·후기 + 개최 시기 점수제 맞춤 추천, 비로그인 인기 추천, 비슷한 축제 | ✅ |
-| F1302 | API 활용 | TourAPI(데이터 수집), 카카오맵(위치), 카카오 로컬·ODsay·TAGO(주변 정보·길찾기), GMS(챗봇) | ✅ |
-| F1303 | 커뮤니티 | 축제 후기·자유글 CRUD, 사진 최대 5장, 댓글·대댓글, 좋아요 | ✅ |
-| F1304 | RESTful | DRF API + Vue SPA, 자원 중심 URL, 알맞은 Method·Status Code | ✅ |
-| F1305 | 배포 (선택) | - | ❌ |
-| NF1301 | Git 활용 | master / dev / feature 브랜치, 이슈 단위 MR, 커밋 컨벤션 | ✅ |
-| NF1302 | API Key 관리 | `.env`는 올리지 않고 `.env.example`만 저장소에 포함, 키는 서버에서만 사용 | ✅ |
-| NF1303 | 축제 데이터 | 축제 888개 · 테마 태그 10개 fixture | ✅ |
-| NF1304 | 페이지 | 홈, 축제 찾기, 둘러보기(지도·달력), 상세, 찜, 커뮤니티 목록·상세·작성, 로그인·회원가입, 마이페이지 | ✅ |
-| 심화 | 생성형 AI | GMS(gpt-5.6-sol) AI 챗봇: 추천 · 주변 정보 · 길찾기 · 여행 일정 | ✅ |
+| 번호   | 요구사항     | 구현 내용                                                                                              | 상태 |
+| ------ | ------------ | ------------------------------------------------------------------------------------------------------ | ---- |
+| F1301  | 축제 추천    | 선호 지역·테마 + 찜·후기 + 개최 시기 점수제 맞춤 추천, 비로그인 인기 추천, 비슷한 축제               | ✅   |
+| F1302  | API 활용     | TourAPI(데이터 수집), 카카오맵(위치), 카카오 로컬·ODsay·TAGO(주변 정보·길찾기), GMS(챗봇)           | ✅   |
+| F1303  | 커뮤니티     | 축제 후기·자유글 CRUD, 사진 최대 5장, 댓글·대댓글, 좋아요                                            | ✅   |
+| F1304  | RESTful      | DRF API + Vue SPA, 자원 중심 URL, 알맞은 Method·Status Code                                           | ✅   |
+| F1305  | 배포 (선택)  | -                                                                                                      | ❌   |
+| NF1301 | Git 활용     | master / dev / feature 브랜치, 이슈 단위 MR, 커밋 컨벤션                                               | ✅   |
+| NF1302 | API Key 관리 | `.env`는 올리지 않고 `.env.example`만 저장소에 포함, 키는 서버에서만 사용                          | ✅   |
+| NF1303 | 축제 데이터  | 축제 888개 · 테마 태그 10개 fixture                                                                   | ✅   |
+| NF1304 | 페이지       | 홈, 축제 찾기, 둘러보기(지도·달력), 상세, 찜, 커뮤니티 목록·상세·작성, 로그인·회원가입, 마이페이지 | ✅   |
+| 심화   | 생성형 AI    | GMS(gpt-5.6-sol) AI 챗봇: 추천 · 주변 정보 · 길찾기 · 여행 일정                                     | ✅   |
 
 <br>
 
 ## 2. 담당 기능
 
-| 김동준 (조장 · Frontend) | 김동건 (Backend) |
-| --- | --- |
-| 디자인 시안 및 공통 UI 컴포넌트 | Django 프로젝트 세팅 |
-| Vue 개발 환경 · 카카오맵 키 설정 | TourAPI 축제 수집 · 상세 정보 수집 · 정제 커맨드 |
-| 공통 헤더 · 라우팅 · 스크롤 유지 | 테마 태그 키워드 자동 분류, 지역 판정 규칙 |
-| 회원가입 3단계 · 로그인 · 계정 찾기 화면 | 커스텀 User · 토큰 인증 회원 API |
-| 인증 상태 관리 (Pinia, 401 처리) | 비밀번호 변경·찾기, 아이디 찾기, 탈퇴 API |
-| 회원가입 비밀번호 사전 검사 · 중복 확인 연동 | 중복 확인 · 비밀번호 사전 검사 API |
-| 축제 검색 · 다중 필터 · 페이지네이션 | 축제 목록 · 상세 · 필터 API |
-| 전국 축제 지도 · 카카오맵 마커 · 월별 달력 | 지역별 축제 수 · 지도 마커 API |
-| 축제 상세 화면 · 요금 · 운영 정보 표시 | 축제 찜 API |
-| 찜 상태 연동 · 찜 목록 | 점수제 맞춤 추천 · 인기 추천 · 비슷한 축제 API |
-| 홈 맞춤 추천 · 자동 슬라이드 | 찜·후기 기반 추천 점수 조정 |
-| 커뮤니티 목록 · 상세 · 작성 · 정렬 · 답글 | 커뮤니티 게시글 · 사진 · 댓글 · 좋아요 API |
-| 마이페이지 정보 · 선호 수정 · 태그칩 · 계정 관리 | AI 챗봇 API (GMS) |
-| 챗봇 위젯 · 결과 카드 · 공유 메뉴 | 축제 주변 정보 · 길찾기 (카카오 로컬 · ODsay · TAGO) |
-| 챗봇 주변 정보 · 길찾기 · 일정 카드 화면 | 여행 일정 짜기 에이전트 |
-| 메인 문구 · 탭 로고 | 외부 API 파일 캐시 · 요청 제한, 시연 데이터(seed_demo) |
+| 김동준 (조장 · Frontend)                           | 김동건 (Backend)                                        |
+| --------------------------------------------------- | ------------------------------------------------------- |
+| 디자인 시안 및 공통 UI 컴포넌트                     | Django 프로젝트 세팅                                    |
+| Vue 개발 환경 · 카카오맵 키 설정                   | TourAPI 축제 수집 · 상세 정보 수집 · 정제 커맨드      |
+| 공통 헤더 · 라우팅 · 스크롤 유지                  | 테마 태그 키워드 자동 분류, 지역 판정 규칙              |
+| 회원가입 3단계 · 로그인 · 계정 찾기 화면          | 커스텀 User · 토큰 인증 회원 API                       |
+| 인증 상태 관리 (Pinia, 401 처리)                    | 비밀번호 변경·찾기, 아이디 찾기, 탈퇴 API              |
+| 회원가입 비밀번호 사전 검사 · 중복 확인 연동       | 중복 확인 · 비밀번호 사전 검사 API                     |
+| 축제 검색 · 다중 필터 · 페이지네이션              | 축제 목록 · 상세 · 필터 API                           |
+| 전국 축제 지도 · 카카오맵 마커 · 월별 달력        | 지역별 축제 수 · 지도 마커 API                         |
+| 축제 상세 화면 · 요금 · 운영 정보 표시            | 축제 찜 API                                             |
+| 찜 상태 연동 · 찜 목록                             | 점수제 맞춤 추천 · 인기 추천 · 비슷한 축제 API        |
+| 홈 맞춤 추천 · 자동 슬라이드                       | 찜·후기 기반 추천 점수 조정                            |
+| 커뮤니티 목록 · 상세 · 작성 · 정렬 · 답글       | 커뮤니티 게시글 · 사진 · 댓글 · 좋아요 API           |
+| 마이페이지 정보 · 선호 수정 · 태그칩 · 계정 관리 | AI 챗봇 API (GMS)                                       |
+| 챗봇 위젯 · 결과 카드 · 공유 메뉴                 | 축제 주변 정보 · 길찾기 (카카오 로컬 · ODsay · TAGO) |
+| 챗봇 주변 정보 · 길찾기 · 일정 카드 화면          | 여행 일정 짜기 에이전트                                 |
+| 메인 문구 · 탭 로고                                | 외부 API 파일 캐시 · 요청 제한, 시연 데이터(seed_demo) |
 
 **공통** : 기획, 요구사항 · 기능 · DB · API 명세, 산출물 정리
 
@@ -62,20 +62,21 @@
 - **문서** : [Notion](https://app.notion.com/p/433f48d4f5798044b265d7718812c99c)에 요구사항 · 기능 · DB · API 명세, 회의록, 간트차트 관리
 
 <!-- TODO: 커밋 스크린샷 -->
+
 <!-- ![커밋 기록](docs/readme/commits.png) -->
 
 <br>
 
 ## 3. 기술 스택
 
-| 구분 | 기술 |
-| --- | --- |
-| Language | ![Python](https://img.shields.io/badge/Python_3.11-3776AB?style=for-the-badge&logo=python&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black) ![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white) ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css&logoColor=white) |
-| Backend | ![Django](https://img.shields.io/badge/Django_5.2-092E20?style=for-the-badge&logo=django&logoColor=white) ![DRF](https://img.shields.io/badge/Django_REST_Framework-A30000?style=for-the-badge&logo=django&logoColor=white) |
-| Frontend | ![Vue.js](https://img.shields.io/badge/Vue_3-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white) ![Vue Router](https://img.shields.io/badge/Vue_Router-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white) ![Pinia](https://img.shields.io/badge/Pinia-FFD859?style=for-the-badge&logoColor=black) ![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white) ![Axios](https://img.shields.io/badge/Axios-5A29E4?style=for-the-badge&logo=axios&logoColor=white) ![Bootstrap](https://img.shields.io/badge/Bootstrap_5.3-7952B3?style=for-the-badge&logo=bootstrap&logoColor=white) |
-| Database | ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white) |
-| 외부 API | ![TourAPI](https://img.shields.io/badge/TourAPI-0066B3?style=for-the-badge) ![Kakao Map · Local](https://img.shields.io/badge/Kakao_Map_·_Local-FFCD00?style=for-the-badge&logo=kakao&logoColor=black) ![ODsay](https://img.shields.io/badge/ODsay-00A0E9?style=for-the-badge) ![TAGO](https://img.shields.io/badge/TAGO_Bus-1E4FA0?style=for-the-badge) ![GMS](https://img.shields.io/badge/SSAFY_GMS_gpt--5.6--sol-412991?style=for-the-badge&logo=openai&logoColor=white) |
-| Tool | ![Git](https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white) ![GitLab](https://img.shields.io/badge/GitLab-FC6D26?style=for-the-badge&logo=gitlab&logoColor=white) ![IntelliJ](https://img.shields.io/badge/IntelliJ_IDEA-000000?style=for-the-badge&logo=intellijidea&logoColor=white) ![VS Code](https://img.shields.io/badge/VS_Code-007ACC?style=for-the-badge) ![Postman](https://img.shields.io/badge/Postman-FF6C37?style=for-the-badge&logo=postman&logoColor=white) ![Figma](https://img.shields.io/badge/Figma-F24E1E?style=for-the-badge&logo=figma&logoColor=white) ![Notion](https://img.shields.io/badge/Notion-000000?style=for-the-badge&logo=notion&logoColor=white) |
+| 구분     | 기술                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Language | ![Python](https://img.shields.io/badge/Python_3.11-3776AB?style=for-the-badge&logo=python&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black) ![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white) ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css&logoColor=white)                                                                                                                                                                                                                                                                                        |
+| Backend  | ![Django](https://img.shields.io/badge/Django_5.2-092E20?style=for-the-badge&logo=django&logoColor=white) ![DRF](https://img.shields.io/badge/Django_REST_Framework-A30000?style=for-the-badge&logo=django&logoColor=white)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Frontend | ![Vue.js](https://img.shields.io/badge/Vue_3-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white) ![Vue Router](https://img.shields.io/badge/Vue_Router-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white) ![Pinia](https://img.shields.io/badge/Pinia-FFD859?style=for-the-badge&logoColor=black) ![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white) ![Axios](https://img.shields.io/badge/Axios-5A29E4?style=for-the-badge&logo=axios&logoColor=white) ![Bootstrap](https://img.shields.io/badge/Bootstrap_5.3-7952B3?style=for-the-badge&logo=bootstrap&logoColor=white)                                                                                  |
+| Database | ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 외부 API | ![TourAPI](https://img.shields.io/badge/TourAPI-0066B3?style=for-the-badge) ![Kakao Map · Local](https://img.shields.io/badge/Kakao_Map_·_Local-FFCD00?style=for-the-badge&logo=kakao&logoColor=black) ![ODsay](https://img.shields.io/badge/ODsay-00A0E9?style=for-the-badge) ![TAGO](https://img.shields.io/badge/TAGO_Bus-1E4FA0?style=for-the-badge) ![GMS](https://img.shields.io/badge/SSAFY_GMS_gpt--5.6--sol-412991?style=for-the-badge&logo=openai&logoColor=white)                                                                                                                                                                                                                                        |
+| Tool     | ![Git](https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white) ![GitLab](https://img.shields.io/badge/GitLab-FC6D26?style=for-the-badge&logo=gitlab&logoColor=white) ![IntelliJ](https://img.shields.io/badge/IntelliJ_IDEA-000000?style=for-the-badge&logo=intellijidea&logoColor=white) ![VS Code](https://img.shields.io/badge/VS_Code-007ACC?style=for-the-badge) ![Postman](https://img.shields.io/badge/Postman-FF6C37?style=for-the-badge&logo=postman&logoColor=white) ![Figma](https://img.shields.io/badge/Figma-F24E1E?style=for-the-badge&logo=figma&logoColor=white) ![Notion](https://img.shields.io/badge/Notion-000000?style=for-the-badge&logo=notion&logoColor=white) |
 
 ### 3-1. 의존성 및 라이브러리
 
@@ -116,6 +117,7 @@
 - 가입하면 바로 토큰을 발급하고, 약관 · 개인정보 동의 시각을 저장
 
 ![회원가입](docs/readme/signup.gif)
+
 </details>
 
 <details>
@@ -138,6 +140,7 @@
 **계정 찾기 (아이디 찾기 · 비밀번호 재설정)**
 
 ![계정 찾기](docs/readme/find-account.gif)
+
 </details>
 
 <details>
@@ -149,6 +152,7 @@
 - 탈퇴 시 내 글 · 사진 · 댓글 · 좋아요 삭제, 남의 답글이 달린 내 댓글은 "삭제된 댓글입니다"로 남겨 대화 유지
 
 ![마이페이지](docs/readme/mypage.gif)
+
 </details>
 
 ### 6-2. 축제 · 추천
@@ -172,15 +176,15 @@
 - 선호 지역 · 테마나 찜 · 후기가 있는 회원에게 표시, 카드마다 **추천 이유 칩** 표시
 - 아직 끝나지 않은 축제 중 이미 찜 · 후기한 축제를 빼고, 아래 점수를 합산해 **점수 높은 순 → 빨리 갈 수 있는 순**으로 정렬
 
-| 항목 | 기준 | 점수 |
-| --- | --- | --- |
-| 지역 | 내 선호 지역 | **+3** |
-| | 찜 · 후기한 축제의 지역 (1개당) | +1 (최대 +2) |
-| 테마 | 내 선호 테마 | **+2** |
-| | 찜 · 후기한 축제의 테마 (1개당) | +1 (최대 +2) |
-| 시기 | 진행 중 또는 7일 안에 시작 | +2 |
-| | 30일 안에 시작 | +1 |
-| | 60일 넘게 하는 상설 행사 | −1 |
+| 항목 | 기준                             | 점수         |
+| ---- | -------------------------------- | ------------ |
+| 지역 | 내 선호 지역                     | **+3** |
+|      | 찜 · 후기한 축제의 지역 (1개당) | +1 (최대 +2) |
+| 테마 | 내 선호 테마                     | **+2** |
+|      | 찜 · 후기한 축제의 테마 (1개당) | +1 (최대 +2) |
+| 시기 | 진행 중 또는 7일 안에 시작       | +2           |
+|      | 30일 안에 시작                   | +1           |
+|      | 60일 넘게 하는 상설 행사         | −1          |
 
 > 예) 선호 지역 부산 · 선호 테마 야경인 회원에게 부산에서 5일 뒤 시작하는 불꽃 축제(#야경)
 > → 지역 +3, 테마 +2, 시기 +2 = **7점**
@@ -192,6 +196,7 @@
 - 아래 녹화: 선호 서울 · 부산 / 야경 · 음악·공연 → "취향 설정"에서 강원 / 겨울로 바꾸면 추천이 바로 바뀜
 
 ![홈 맞춤 추천](docs/readme/home-recommend.gif)
+
 </details>
 
 <details>
@@ -202,6 +207,7 @@
 - 요금은 TourAPI 상세 정보의 요금 원문을 `free · partial · paid · unknown`으로 분류해 저장
 
 ![축제 찾기](docs/readme/festival-search.gif)
+
 </details>
 
 <details>
@@ -212,6 +218,7 @@
 - 달력은 해당 월에 하루라도 진행되는 축제를 날짜별로 표시, 지역 필터 · 상시 행사 목록 제공
 
 ![축제 둘러보기](docs/readme/festival-explore.gif)
+
 </details>
 
 <details>
@@ -225,13 +232,13 @@
 
 지금 보는 축제의 지역 · 태그를 선호처럼 넣어 맞춤 추천과 같은 점수제로 계산합니다. 아직 끝나지 않은 축제 중 **지역이나 태그가 하나라도 겹치는 축제**만 후보가 됩니다.
 
-| 항목 | 기준 | 점수 |
-| --- | --- | --- |
-| 지역 | 같은 시 · 도 | **+3** |
+| 항목 | 기준                                    | 점수         |
+| ---- | --------------------------------------- | ------------ |
+| 지역 | 같은 시 · 도                           | **+3** |
 | 테마 | 태그가 겹침 (여러 개 겹쳐도 1개만 반영) | **+2** |
-| 시기 | 진행 중 또는 7일 안에 시작 | +2 |
-| | 30일 안에 시작 | +1 |
-| | 60일 넘게 하는 상설 행사 | −1 |
+| 시기 | 진행 중 또는 7일 안에 시작              | +2           |
+|      | 30일 안에 시작                          | +1           |
+|      | 60일 넘게 하는 상설 행사                | −1          |
 
 > 예) 해운대 빛축제(부산 · #야경 #겨울 …)를 볼 때
 > → 온천천 빛축제(부산 · #야경 · 진행 중) = 3 + 2 + 2 = **7점**
@@ -244,6 +251,7 @@
 - 보는 사람의 선호 · 찜과 무관하게 누구에게나 같은 목록
 
 ![축제 상세](docs/readme/festival-detail.gif)
+
 </details>
 
 ### 6-3. 커뮤니티
@@ -256,6 +264,7 @@
 - 수정 · 삭제는 작성자만 (다른 사람은 403)
 
 ![게시글 작성](docs/readme/community-write.gif)
+
 </details>
 
 <details>
@@ -265,6 +274,7 @@
 - 최신순 · 인기순(좋아요 많은 순) · 댓글순 정렬, 좋아요 · 댓글 수는 저장하지 않고 조회할 때 계산
 
 ![커뮤니티 목록](docs/readme/community-list.gif)
+
 </details>
 
 <details>
@@ -275,6 +285,7 @@
 - 좋아요는 회원당 한 글에 한 번, 다시 누르면 취소 (M2M 토글)
 
 ![댓글 좋아요](docs/readme/community-comment.gif)
+
 </details>
 
 ### 6-4. AI 챗봇 (생성형 AI)
@@ -289,11 +300,11 @@ LLM이 축제 정보를 **지어내지 않도록**, LLM에게는 "문장 해석"
 
 ![챗봇 동작 흐름](docs/readme/chatbot-flow.png)
 
-| LLM이 하는 일 | 서버가 하는 일 |
-| --- | --- |
-| 질문에서 검색 조건 JSON 뽑기 | DB에서 축제 검색, 결과가 없으면 **작년 같은 시기 → 테마 → 키워드 → 요금 → 지역** 순으로 조건 완화 |
-| 찾은 축제의 한 줄 설명 · 추천 이유 | 주변 정보(카카오 로컬), 길찾기(ODsay → 실패 시 TAGO · 카카오 지하철역) |
-| 일정의 하루 요약 문장 | 일정의 장소 · 시간대 · 이동 결정 |
+| LLM이 하는 일                       | 서버가 하는 일                                                                                              |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 질문에서 검색 조건 JSON 뽑기        | DB에서 축제 검색, 결과가 없으면 **작년 같은 시기 → 테마 → 키워드 → 요금 → 지역** 순으로 조건 완화 |
+| 찾은 축제의 한 줄 설명 · 추천 이유 | 주변 정보(카카오 로컬), 길찾기(ODsay → 실패 시 TAGO · 카카오 지하철역)                                    |
+| 일정의 하루 요약 문장               | 일정의 장소 · 시간대 · 이동 결정                                                                          |
 
 - **LLM에 보내지 않는 것** : 회원 정보, 위치(가까운 순은 서버에서 거리 계산만), 이전 대화 원문(직전 답의 검색 조건만 이어 받음)
 - **대화 보관** : 서버에 저장하지 않고 브라우저 탭(sessionStorage)에만 보관, 새로고침해도 대화와 열린 창이 그대로 남고, 탭을 닫거나 로그인 · 로그아웃하면 지워짐
@@ -310,6 +321,7 @@ LLM이 축제 정보를 **지어내지 않도록**, LLM에게는 "문장 해석"
 - "거기 근처 맛집은?", "2번 축제는?"처럼 앞서 보여 준 축제를 이어서 질문
 
 ![챗봇 추천](docs/readme/chatbot-recommend.gif)
+
 </details>
 
 <details>
@@ -322,6 +334,7 @@ LLM이 축제 정보를 **지어내지 않도록**, LLM에게는 "문장 해석"
 - 키 없음 · 호출 실패 · 네트워크 오류를 원인별 문구로 안내
 
 ![챗봇 길찾기](docs/readme/chatbot-route.gif)
+
 </details>
 
 <details>
@@ -335,6 +348,7 @@ LLM이 축제 정보를 **지어내지 않도록**, LLM에게는 "문장 해석"
 - "하루 더 늘려 줘"로 이어서 수정
 
 ![챗봇 일정](docs/readme/chatbot-plan.gif)
+
 </details>
 
 <br>
@@ -345,14 +359,14 @@ LLM이 축제 정보를 **지어내지 않도록**, LLM에게는 "문장 해석"
 
 `back/.env.example`, `front/.env.example`을 복사해 `.env`를 만들고 키를 채웁니다.
 
-| 위치 | 변수 | 용도 |
-| --- | --- | --- |
-| back | `TOUR_API_KEY` | TourAPI 데이터 수집 (fixture로 실행만 할 때는 없어도 됨) |
-| back | `GMS_KEY` | AI 챗봇 (없으면 챗봇만 503) |
-| back | `KAKAO_REST_KEY` | 챗봇 주변 정보 · 출발지 찾기 |
-| back | `ODSAY_API_KEY` | 챗봇 길찾기 (선택, 없으면 지하철 · TAGO 버스로 안내) |
-| front | `VITE_API_URL` | 백엔드 주소 (기본 `http://127.0.0.1:8000/api`) |
-| front | `VITE_KAKAO_JS_KEY` | 카카오맵 JavaScript 키 |
+| 위치  | 변수                  | 용도                                                     |
+| ----- | --------------------- | -------------------------------------------------------- |
+| back  | `TOUR_API_KEY`      | TourAPI 데이터 수집 (fixture로 실행만 할 때는 없어도 됨) |
+| back  | `GMS_KEY`           | AI 챗봇 (없으면 챗봇만 503)                              |
+| back  | `KAKAO_REST_KEY`    | 챗봇 주변 정보 · 출발지 찾기                            |
+| back  | `ODSAY_API_KEY`     | 챗봇 길찾기 (선택, 없으면 지하철 · TAGO 버스로 안내)    |
+| front | `VITE_API_URL`      | 백엔드 주소 (기본 `http://127.0.0.1:8000/api`)         |
+| front | `VITE_KAKAO_JS_KEY` | 카카오맵 JavaScript 키                                   |
 
 ### 7-2. Backend
 
@@ -382,26 +396,32 @@ npm run dev
 ## 8. 트러블슈팅
 
 ### 8-1. "유료 축제 추천해줘"에 무료 축제가 섞이는 문제
+
 - **원인** : 요금 조건이 `free: true` 하나뿐이라 유료 · 일부 유료를 구분할 수 없었음
 - **해결** : TourAPI 상세 정보로 요금 원문을 수집해 `fee_type`(free · partial · paid · unknown)으로 분류하고, 챗봇 조건도 `fee` 세 가지로 나눔. 결과가 없을 때만 요금 조건을 풀도록 순서 조정
 
 ### 8-2. 버스 API(TAGO)만으로는 길찾기가 안 되는 문제
+
 - **원인** : TAGO는 서울 · 부산 · 인천 버스를 제공하지 않고, 정류장 · 노선 조회만 있어 환승 · 소요 시간을 알 수 없음
 - **해결** : ODsay 대중교통 길찾기를 주 경로로 쓰고, 서울 · 부산 · 인천은 카카오 지하철역, 나머지는 TAGO 한 번에 가는 버스로 대신 안내. 서울역 → 해운대처럼 **시외 경로**는 도착역(부산역)에서 축제장까지 경로를 한 번 더 이어서 조회
 
 ### 8-3. 외부 API 호출 제한과 느린 응답
+
 - **문제** : 카카오 · ODsay는 하루 호출 수 제한이 있고, 길찾기는 몇 초씩 걸림
 - **해결** : 성공한 응답만 파일 캐시(1일)에 저장해 같은 질문은 바로 응답. 3초가 넘으면 대기 문구를 띄우고, 실패는 "키 없음 / 호출 실패 / 네트워크 오류"로 원인별 안내
 
 ### 8-4. 찜을 많이 하면 선호 설정이 묻히는 추천
+
 - **문제** : 찜 · 후기 점수 상한이 높아, 다른 지역 축제를 여러 개 찜하면 직접 고른 선호 지역보다 위로 올라옴
 - **해결** : 찜 · 후기 점수 상한을 지역 +4 → +2, 테마 +3 → +2로 낮춰 선호(+3, +2)가 항상 중심이 되게 하고, 테스트로 순서 확인
 
 ### 8-5. 축제 데이터 정제 (지역 · 태그 오분류)
+
 - **문제 1** : '전남광주통합특별시' 주소 때문에 광주 축제가 0건으로 집계됨 → 자치구(…구)면 광주, 시 · 군이면 전남으로 나누고 **주소 → 법정동 코드 → 지역코드** 순으로 판정
 - **문제 2** : '불꽃'의 '꽃' 때문에 불꽃 축제가 #꽃·자연으로 분류됨 → 태그별 제외 단어를 두어 재분류 (145 → 134건)
 
 ### 8-6. 회원가입 중복 확인을 건너뛸 수 있는 문제
+
 - **문제** : 중복 확인을 누르지 않아도 다음 단계로 넘어가, 마지막 가입 요청에서야 실패함
 - **해결** : 중복 확인을 서버 API로 검사하고 세 칸 모두 "사용 가능"이어야 다음 단계로 이동. 가입 요청에서 중복으로 거절되면 해당 칸으로 되돌림
 
@@ -438,25 +458,28 @@ npm run dev
 **겨울 (12 ~ 2월) · 눈**
 
 ![겨울 메인](docs/readme/season-winter.jpg)
+
 </details>
 
 <br>
 
 ## 10. 프로젝트 산출물
 
-| 문서 | 내용 |
-| --- | --- |
-| [프로젝트 명세서](docs/specs/프로젝트_명세서.pdf) | 목표 · 개발 환경 · 기술 스택 · 작업 순서 · 간트차트 · 참고 자료 |
-| [요구사항 명세서](docs/specs/요구사항_명세서.pdf) | 기능 · 비기능 요구사항과 우선순위 |
-| [기능 명세서](docs/specs/기능_명세서.pdf) | 회원 · 축제 · 커뮤니티 · 챗봇 기능별 상세 |
-| [데이터베이스 명세서](docs/specs/데이터베이스_명세서.pdf) | ERD와 테이블 · 컬럼 정의 |
-| [API 명세서](docs/specs/API_명세서.pdf) | REST API 목록, 요청 · 응답 형식 |
+| 문서                                                     | 내용                                                                 |
+| -------------------------------------------------------- | -------------------------------------------------------------------- |
+| [프로젝트 명세서](docs/specs/프로젝트_명세서.pdf)         | 목표 · 개발 환경 · 기술 스택 · 작업 순서 · 간트차트 · 참고 자료 |
+| [요구사항 명세서](docs/specs/요구사항_명세서.pdf)         | 기능 · 비기능 요구사항과 우선순위                                   |
+| [기능 명세서](docs/specs/기능_명세서.pdf)                 | 회원 · 축제 · 커뮤니티 · 챗봇 기능별 상세                         |
+| [데이터베이스 명세서](docs/specs/데이터베이스_명세서.pdf) | ERD와 테이블 · 컬럼 정의                                            |
+| [API 명세서](docs/specs/API_명세서.pdf)                   | REST API 목록, 요청 · 응답 형식                                     |
 
 <br>
 
 ## 11. 회고
 
 ### 김동준 (Frontend)
+
+- Vue를 활용해 서비스 전반의 UI/UX를 설계하고 백엔드 API를 연동하며 프론트엔드 개발 역량을 키웠다. 특히 지도·달력 기반 탐색과 사용자 피드백을 반영한 화면 개선을 통해 사용자 중심 설계의 중요성을 배웠다.
 
 <!-- TODO: 학습한 내용 · 어려웠던 부분 · 새로 배운 것 · 느낀 점 -->
 
