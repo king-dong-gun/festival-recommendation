@@ -1,9 +1,11 @@
 """
-LLM(GMS, OpenAI 호환) 호출: 사용자 문장 → 검색 조건 JSON.
+LLM(GMS, OpenAI 호환) 호출 두 가지.
 
-LLM 에게는 사용자가 쓴 문장과 직전 검색 조건만 보낸다.
-회원 정보·축제 데이터는 보내지 않고, 축제 검색과 답변 문장은 서버가 만든다.
-(LLM 이 없는 축제를 지어내지 않게 하기 위해)
+1) extract(): 사용자 문장 → 검색 조건 JSON
+   사용자가 쓴 문장과 직전 검색 조건만 보낸다. 축제 검색은 서버가 우리 DB 에서 한다.
+2) describe(): 서버가 찾은 축제 → 축제마다 한 줄 설명·추천 이유
+   우리 DB 의 공개 축제 정보(이름·기간·장소·요금·소개)와 사용자 문장만 보내고 "이 정보로만" 쓰게 한다.
+회원 정보·위치는 어느 쪽에도 보내지 않는다. (LLM 이 없는 축제를 지어내지 않게 축제 목록은 늘 서버가 정한다)
 """
 
 import json
@@ -36,6 +38,7 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
   "date_label": "날짜를 짧게 (예: 이번 주말, 12월, 다음 달)" 또는 null,
   "tags": [테마 목록에 있는 이름만, 최대 2개],
   "keyword": "축제 이름이나 장소 (예: 벚꽃, 광안리)" 또는 null,
+  "count": 숫자 또는 null,
   "fee": "free" | "partial" | "paid" | null,
   "sort": "default" | "popular" | "soon" | "reviews" | "distance",
   "basis": null | "bookmarks" | "reviews" | "preferences",
@@ -54,6 +57,7 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
 - 테마: 분위기를 테마 목록에서 골라. 예) 불꽃놀이·빛축제→야경, 아이랑·가족→체험·가족, 벚꽃·단풍→꽃·자연.
   테마로 옮기기 어려운 구체적인 말(벚꽃, 산천어, 커피)은 keyword 에 넣어.
 - keyword: 낱말 한두 개만. "축제", "행사" 같은 말과 regions 에 넣은 시·도 이름은 빼.
+- count: "5개", "두 곳", "하나만"처럼 몇 개를 보여 달라고 말했을 때만 그 숫자, 말하지 않았으면 null.
 - fee: "무료", "돈 안 드는"→free, "일부 유료", "부분 유료", "체험만 유료"→partial,
   "유료", "돈 내는", "입장료 있는"→paid, 요금을 말하지 않았으면 null.
 - sort: "인기", "사람 많이 찜한"→popular, "곧 열리는", "날짜가 가까운", "시작일 순"→soon, "후기 많은"→reviews,
@@ -65,25 +69,39 @@ SYSTEM_PROMPT = """너는 한국 지역 축제 검색 서비스 '축제어때'�
 """
 
 
-def extract(message, previous, regions, tags, today: date):
-    """문장 → 조건 dict (검증 전). 실패하면 LLMError."""
+DESCRIBE_PROMPT = """너는 한국 지역 축제 추천 서비스 '축제어때'의 안내 문장 작성기야.
+사용자 질문과, 서버가 우리 DB 에서 찾은 축제 정보(JSON 배열)를 받는다.
+축제마다 짧은 설명과 추천 이유를 써서 아래 JSON 하나만 답해. 다른 글은 쓰지 마.
+
+{{"items": [{{"id": 축제 id, "summary": "한 줄 설명", "reason": "추천 이유"}}]}}
+
+규칙
+- summary: 어떤 축제인지 한 문장, 45자 안쪽. 소개·프로그램에 있는 내용만 쓴다.
+  받은 정보에 없는 날짜·요금·장소·프로그램·인원·순위는 절대 지어내지 마.
+  소개가 비어 있으면 이름·장소만으로 담백하게 써.
+- reason: 사용자 질문과 이 축제가 어떻게 맞는지 한 문장, 35자 안쪽.
+  "matched"(질문에서 맞은 조건)와 축제 정보에 있는 내용만 근거로 써.
+- 축제 이름은 summary·reason 에 다시 쓰지 마 (화면에 따로 나온다).
+- 존댓말 "~예요/~이에요/~어요"로 쓰고, 이모지와 과장(최고, 꼭, 무조건)은 쓰지 마.
+- 받은 축제를 모두 받은 순서대로 한 번씩 적어.
+"""
+MAX_SUMMARY = 80
+
+
+def _chat(system, user, max_tokens):
+    """GMS 채팅 호출 → JSON 객체. 실패하면 LLMError."""
     if not settings.GMS_KEY:
         raise LLMError('GMS_KEY 가 설정되지 않았습니다.')
-    prompt = SYSTEM_PROMPT.format(
-        today=today.isoformat(), weekday=WEEKDAYS[today.weekday()],
-        regions=', '.join(regions), tags=', '.join(tags),
-        previous=json.dumps(previous or {}, ensure_ascii=False),
-    )
     try:
         response = requests.post(
             settings.GMS_URL,
             headers={'Authorization': f'Bearer {settings.GMS_KEY}', 'Content-Type': 'application/json'},
             json={
                 'model': settings.GMS_MODEL,
-                'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': message}],
+                'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
                 'response_format': {'type': 'json_object'},
-                'reasoning_effort': 'low',     # 조건 추출만 하므로 짧게 생각
-                'max_completion_tokens': 1000,  # 생각하는 토큰 포함
+                'reasoning_effort': 'low',            # 짧게 생각
+                'max_completion_tokens': max_tokens,  # 생각하는 토큰 포함
             },
             timeout=settings.GMS_TIMEOUT,
         )
@@ -95,3 +113,36 @@ def extract(message, previous, regions, tags, today: date):
     if not isinstance(data, dict):
         raise LLMError('JSON 객체가 아닙니다.')
     return data
+
+
+def extract(message, previous, regions, tags, today: date):
+    """문장 → 조건 dict (검증 전). 실패하면 LLMError."""
+    prompt = SYSTEM_PROMPT.format(
+        today=today.isoformat(), weekday=WEEKDAYS[today.weekday()],
+        regions=', '.join(regions), tags=', '.join(tags),
+        previous=json.dumps(previous or {}, ensure_ascii=False),
+    )
+    return _chat(prompt, message, 1000)
+
+
+def _line(value):
+    if not isinstance(value, str):
+        return None
+    value = ' '.join(value.split())[:MAX_SUMMARY]
+    return value or None
+
+
+def describe(message, festivals):
+    """축제 정보 목록 [{id, title, ...}] → {id: {'summary', 'reason'}} (빈 값은 빠짐). 실패하면 LLMError."""
+    user = json.dumps({'question': message, 'festivals': festivals}, ensure_ascii=False)
+    data = _chat(DESCRIBE_PROMPT, user, 800 + 250 * len(festivals))
+    items = data.get('items')
+    if not isinstance(items, list):
+        raise LLMError('items 가 없습니다.')
+    ids = {f['id'] for f in festivals}
+    result = {}
+    for item in items:
+        if isinstance(item, dict) and item.get('id') in ids:
+            lines = {k: _line(item.get(k)) for k in ('summary', 'reason')}
+            result[item['id']] = {k: v for k, v in lines.items() if v}
+    return result
