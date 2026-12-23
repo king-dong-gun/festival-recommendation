@@ -20,6 +20,7 @@
 import re
 
 import calendar
+import contextvars
 import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -58,7 +59,6 @@ STOPWORDS = {'축제', '행사', '페스티벌', '축제들'}
 GREETING = '안녕하세요! 지역, 날짜, 분위기를 말해 주시면 축제어때에 있는 축제 중에서 골라 드릴게요.'
 UNSUPPORTED = "저는 축제 찾기만 도와드릴 수 있어요. '이번 주말 서울 축제'처럼 물어봐 주세요."
 EXAMPLES = ['이번 주말에 갈 만한 무료 축제', '부산 야경 축제 추천해줘', '아이랑 갈 만한 체험 축제']
-NOTE_PLAN = '여행 일정은 아직 짜 드리기 어려워요. 자세히 보기에서 시간과 장소를 확인해 주세요.'
 NOTE_PARTIAL = '일부 유료로 표시된 축제는 체험·공연 일부에 요금이 있어요.'
 NOTE_UNKNOWN = '요금 정보가 없는 축제는 공연·체험마다 요금이 다를 수 있어요. 자세히 보기에서 확인해 주세요.'
 NOTE_DISTANCE = '거리는 내 위치에서 축제장까지의 직선거리예요.'
@@ -86,9 +86,18 @@ NOTE_SUBWAY_ONLY = ('이 지역은 버스 노선 정보가 없어서 지하철�
 SUBWAY_SHOW = 3  # 가까운 지하철역 칸에 보여 줄 수
 NOTE_ODSAY = ('대중교통 경로는 ODsay, 지하철역·주차장은 카카오맵 기준이에요. '
               '배차 간격과 막차 시간은 길찾기에서 확인해 주세요.')
+# 외부 서비스를 못 쓸 때 (원인, 대신 할 수 있는 방법)
+KAKAO_PROBLEMS = {
+    around.FAILED: '주변 정보 서비스에서 답을 받지 못했어요. 카카오맵에서 축제장 주변을 확인해 주세요.',
+    around.KEY_MISSING: '주변 정보 서비스가 연결되어 있지 않아요. 카카오맵에서 축제장 주변을 확인해 주세요.',
+    around.NETWORK: '주변 정보 서비스와 연결이 원활하지 않아요. 카카오맵에서 축제장 주변을 확인해 주세요.',
+}
+ODSAY_PROBLEMS = {
+    around.FAILED: '길찾기 서비스에서 답을 받지 못해 가까운 지하철·버스 정보로 안내해요.',
+    around.KEY_MISSING: '길찾기 서비스가 연결되어 있지 않아 가까운 지하철·버스 정보로 안내해요.',
+    around.NETWORK: '길찾기 서비스와 연결이 원활하지 않아 가까운 지하철·버스 정보로 안내해요.',
+}
 NOTE_KAKAO_TRANSIT = '지하철역·주차장은 카카오맵 기준이에요. 갈아타는 경로는 길찾기에서 확인해 주세요.'
-NOTE_ASK_ORIGIN = "'서울역에서 ○○축제 가는 방법'처럼 출발지를 같이 말하면 환승과 걸리는 시간까지 알려 드려요."
-NOTE_NO_KAKAO = '주변 정보를 불러오지 못했어요. 잠시 뒤에 다시 물어봐 주세요.'
 MAX_NAME = 40
 NOTE_LAST_YEAR = '이 시기 일정이 아직 올라오지 않아 작년 같은 시기에 열린 축제를 보여 드려요. 올해 날짜는 바뀔 수 있어요.'
 
@@ -469,8 +478,6 @@ def answer(raw, previous, user, today, location=None):
             'suggestions': [], 'filters': cond.to_json(), 'need_location': True,
         }
     notes = []
-    if raw.get('plan') is True:
-        notes.append(NOTE_PLAN)
 
     pref = None
     if cond.basis:
@@ -573,45 +580,49 @@ def _subway_item(route, origin):
     return {'name': route['line'], 'info': '지하철', 'detail': detail}
 
 
-def _odsay_section(paths, origin, festival):
-    """ODsay 결과 → (section, 추가 안내 또는 None)."""
+def _odsay_sections(paths, origin, festival):
+    """ODsay 결과 → sections. 시외면 첫 경로의 도착지(부산역 등)에서 축제장까지도 이어서 찾는다."""
     start = origin['name']
     if paths['kind'] == 'walk':
-        return _section(f'{start}에서 가는 방법', [], '축제장까지 700m 안이라 걸어서 갈 수 있어요.'), None
-    if paths['kind'] == 'intercity':
-        end = paths['end'] or '도착지'
-        if paths['items'] and paths['items'][0]['name'] == '열차' and not end.endswith('역'):
-            end += '역'
-        note = f"{end}에서 축제장까지는 '{end}에서 {festival.title} 가는 방법'처럼 다시 물어봐 주세요."
-        return _section(f'{start}에서 {end}까지 (시외 이동)', paths['items'],
-                        '시외 교통편을 찾지 못했어요. 아래 길찾기에서 확인해 주세요.'), note
-    return _section(f'{start}에서 가는 방법 (빠른 순)', paths['items'],
-                    '대중교통 경로를 찾지 못했어요. 아래 길찾기에서 확인해 주세요.'), None
+        return [_section(f'{start}에서 가는 방법', [], '축제장까지 700m 안이라 걸어서 갈 수 있어요.')]
+    if paths['kind'] == 'city':
+        return [_section(f'{start}에서 가는 방법 (빠른 순)', paths['items'],
+                         '대중교통 경로를 찾지 못했어요. 아래 길찾기에서 확인해 주세요.')]
+    sections = [_section(f'{start}에서 시외 이동', paths['items'],
+                         '시외 교통편을 찾지 못했어요. 아래 길찾기에서 확인해 주세요.')]
+    end = paths['end']
+    local = around.transit_paths(end, festival) if end else None
+    if local and local['kind'] == 'walk':
+        sections.append(_section(f"{end['name']}에서 축제장까지", [], '700m 안이라 걸어서 갈 수 있어요.'))
+    elif local and local['kind'] == 'city':
+        sections.append(_section(f"{end['name']}에서 축제장까지 (빠른 순)", local['items'],
+                                 '대중교통 경로를 찾지 못했어요. 아래 길찾기에서 확인해 주세요.'))
+    return sections
 
 
 def _transit_sections(festival, origin_name):
-    """가는 방법: (sections, 찾은 출발지 또는 None, 쓴 방식 odsay/bus/subway, 추가 안내 목록).
+    """가는 방법: (sections, 찾은 출발지 또는 None, 쓴 방식 odsay/bus/subway/kakao).
     출발지가 있으면 ODsay 경로 → (ODsay 를 못 쓰면) 같은 노선 지하철 + TAGO 한 번에 가는 버스."""
     lat, lng = festival.map_y, festival.map_x
     odsay = bool(settings.ODSAY_API_KEY)
     use_bus = festival.region not in NO_BUS_REGIONS
     with around.ThreadPoolExecutor(max_workers=4) as pool:
-        subway = pool.submit(around.places, 'subway', lat, lng)
-        parking = pool.submit(around.places, 'parking', lat, lng)
+        def submit(fn, *args):  # 실패 이유(around.track)를 같은 곳에 모으려고 context 를 넘긴다
+            return pool.submit(contextvars.copy_context().run, fn, *args)
+
+        subway = submit(around.places, 'subway', lat, lng)
+        parking = submit(around.places, 'parking', lat, lng)
         # 근처 버스 정류장(TAGO, 3~5초)은 ODsay 가 없을 때만
-        stops = pool.submit(around.stops, lat, lng) if use_bus and not odsay else None
-        origin = pool.submit(around.geocode, origin_name, (lat, lng)) if origin_name else None
+        stops = submit(around.stops, lat, lng) if use_bus and not odsay else None
+        origin = submit(around.geocode, origin_name, (lat, lng)) if origin_name else None
         subway, parking = subway.result(), parking.result()
         stops = stops.result() if stops else []
         origin = origin.result() if origin else None
-    sections, extra = [], []
+    sections = []
     paths = around.transit_paths(origin, festival) if origin else None
     mode = 'odsay' if odsay else ('bus' if use_bus else 'subway')
     if paths:
-        section, note = _odsay_section(paths, origin, festival)
-        sections.append(section)
-        if note:
-            extra.append(note)
+        sections += _odsay_sections(paths, origin, festival)
     elif origin:
         mode = 'bus' if use_bus else 'subway'  # ODsay 를 못 쓰면 예전 방식
         routes = around.subway_routes(origin, subway)
@@ -636,9 +647,7 @@ def _transit_sections(festival, origin_name):
                                    'url': around.route_link(festival, origin)}))
     if not origin:
         mode = 'bus' if stops else 'kakao'
-        if odsay:
-            extra.append(NOTE_ASK_ORIGIN)
-    return sections, origin, mode, extra
+    return sections, origin, mode
 
 
 def answer_nearby(raw, previous, today):
@@ -658,11 +667,12 @@ def answer_nearby(raw, previous, today):
         return {**result, 'reply': NO_COORDS, 'suggestions': []}
 
     origin_name = _text(raw.get('origin'), MAX_NAME)
+    problems = around.track()
     if kind == 'transit':
-        sections, origin, mode, extra = _transit_sections(festival, origin_name)
+        sections, origin, mode = _transit_sections(festival, origin_name)
         reply = (f"{origin['name']}에서 {festival.title} {ending}" if origin
                  else f'{festival.title} {ending}')
-        notes = extra + [{'odsay': NOTE_ODSAY, 'bus': NOTE_TRANSIT_DATA, 'subway': NOTE_SUBWAY_ONLY,
+        notes = [{'odsay': NOTE_ODSAY, 'bus': NOTE_TRANSIT_DATA, 'subway': NOTE_SUBWAY_ONLY,
                           'kakao': NOTE_KAKAO_TRANSIT}[mode]]
         if origin_name and not origin:
             notes.insert(0, f"'{origin_name}' 위치를 찾지 못해서 축제장 근처 교통편만 보여 드려요.")
@@ -670,6 +680,6 @@ def answer_nearby(raw, previous, today):
         sections = [_places_section(kind, festival)]
         reply = f'{festival.title} {ending}'
         notes = [NOTE_PLACES]
-    if not settings.KAKAO_REST_KEY:
-        notes.append(NOTE_NO_KAKAO)
-    return {**result, 'reply': reply, 'sections': sections, 'notes': notes}
+    warnings = [table[problems[service]] for service, table in (('kakao', KAKAO_PROBLEMS), ('odsay', ODSAY_PROBLEMS))
+                if service in problems]
+    return {**result, 'reply': reply, 'sections': sections, 'notes': warnings + notes}

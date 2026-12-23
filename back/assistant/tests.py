@@ -232,9 +232,9 @@ class AssistantAPITest(APITestCase):
         self.assertEqual(response.data['reply'], search.UNSUPPORTED)
         self.assertEqual(response.data['festivals'], [])
 
-    def test_plan_note(self):
-        response, _ = self.ask(condition(plan=True))
-        self.assertIn(search.NOTE_PLAN, response.data['notes'])
+    def test_plan_has_no_note(self):
+        response, _ = self.ask(condition(plan=True))  # 지원하지 않는다는 안내는 붙이지 않는다
+        self.assertFalse([n for n in response.data['notes'] if '일정' in n])
 
     def test_basis_needs_login(self):
         response, _ = self.ask(condition(basis='bookmarks'))
@@ -359,9 +359,40 @@ class AssistantAPITest(APITestCase):
 
     def test_nearby_without_kakao_key(self):
         self.with_coords()
-        with override_settings(KAKAO_REST_KEY=''), mock.patch('assistant.nearby.places', return_value=[]):
+        with override_settings(KAKAO_REST_KEY=''):
             response, _ = self.ask(condition(nearby='food', festival='빛축제'))
-        self.assertIn(search.NOTE_NO_KAKAO, response.data['notes'])
+        self.assertEqual(response.data['notes'],
+                         [search.KAKAO_PROBLEMS[nearby.KEY_MISSING], search.NOTE_PLACES])
+        self.assertEqual(response.data['sections'][0]['items'], [])
+
+    @override_settings(KAKAO_REST_KEY='kakao-key')
+    def test_nearby_kakao_problems(self):
+        """카카오 호출 실패는 원인별 안내: 오류 응답 / 네트워크(시간 초과·연결 실패)."""
+        self.with_coords()
+        broken = mock.Mock(status_code=500)
+        broken.raise_for_status.side_effect = requests.HTTPError('500')
+        for error, reason in ((None, nearby.FAILED), (requests.Timeout('slow'), nearby.NETWORK),
+                              (requests.ConnectionError('down'), nearby.NETWORK)):
+            caches['nearby'].clear()
+            patch = (mock.patch('assistant.nearby.requests.get', return_value=broken) if error is None
+                     else mock.patch('assistant.nearby.requests.get', side_effect=error))
+            with patch, self.assertLogs('assistant.nearby', 'WARNING'):
+                response, _ = self.ask(condition(nearby='cafe', festival='빛축제'))
+            self.assertEqual(response.data['notes'][0], search.KAKAO_PROBLEMS[reason])
+
+    @override_settings(KAKAO_REST_KEY='kakao-key', ODSAY_API_KEY='odsay-key')
+    def test_transit_odsay_problems(self):
+        """길찾기(ODsay) 실패는 지하철·버스로 대신 안내한다는 문구 (카카오는 정상)."""
+        self.with_coords()
+        origin = {'name': '서면역', 'lat': 35.157, 'lng': 129.059}
+        for error, reason in ((requests.Timeout('slow'), nearby.NETWORK), (requests.HTTPError('401'), nearby.FAILED)):
+            caches['nearby'].clear()
+            with mock.patch('assistant.nearby.places', return_value=[]), \
+                    mock.patch('assistant.nearby.geocode', return_value=origin), \
+                    mock.patch('assistant.nearby._get', side_effect=error), \
+                    self.assertLogs('assistant.nearby', 'WARNING'):
+                response, _ = self.ask(condition(nearby='transit', festival='부산 빛축제', origin='서면역'))
+            self.assertEqual(response.data['notes'], [search.ODSAY_PROBLEMS[reason], search.NOTE_SUBWAY_ONLY])
 
     @override_settings(KAKAO_REST_KEY='kakao-key')
     def test_transit_with_origin(self):
@@ -407,13 +438,14 @@ class AssistantAPITest(APITestCase):
             response, _ = self.ask(condition(nearby='transit', festival='부산 빛축제', origin='서면역'))
         stops.assert_not_called()
         buses.assert_not_called()
+        self.assertEqual(response.data['notes'][0], search.ODSAY_PROBLEMS[nearby.KEY_MISSING])  # 이 테스트는 ODsay 키 없음
         sections = response.data['sections']
         self.assertEqual([s['title'] for s in sections],
                          ['서면역 부산1호선에서 지하철로 한 번에', '가까운 지하철역', '가까운 주차장'])
         self.assertEqual(sections[0]['items'], [{
             'name': '부산2호선', 'info': '지하철',
             'detail': '서면역에서 타서 해운대역에서 내려요. 내려서 축제장까지 548m.'}])
-        self.assertEqual(response.data['notes'], [search.NOTE_SUBWAY_ONLY])
+        self.assertEqual(response.data['notes'][1:], [search.NOTE_SUBWAY_ONLY])
 
     @override_settings(KAKAO_REST_KEY='kakao-key', ODSAY_API_KEY='odsay-key')
     def test_transit_odsay(self):
@@ -438,15 +470,21 @@ class AssistantAPITest(APITestCase):
     def test_transit_odsay_intercity_and_fallback(self):
         self.with_coords()
         origin = {'name': '서울역', 'lat': 37.55, 'lng': 126.97}
-        paths = {'kind': 'intercity', 'end': '부산',
-                 'items': [{'name': '열차', 'info': '138분 · 54,400원', 'detail': '서울 → 부산'}]}
+        station = {'name': '부산역', 'lat': 35.115, 'lng': 129.042}
+        paths = {'kind': 'intercity', 'end': station,
+                 'items': [{'name': '열차', 'info': '138분 · 54,400원', 'detail': '서울역 → 부산역'}]}
+        local = {'kind': 'city', 'end': None,
+                 'items': [{'name': '1003번', 'info': '42분 · 2,100원', 'detail': '부산역 → 해운대해수욕장 (37분)'}]}
         with mock.patch('assistant.nearby.places', return_value=[]), \
                 mock.patch('assistant.nearby.geocode', return_value=origin), \
-                mock.patch('assistant.nearby.transit_paths', return_value=paths):
+                mock.patch('assistant.nearby.transit_paths', side_effect=[paths, local]) as transit:
             response, _ = self.ask(condition(nearby='transit', festival='부산 빛축제', origin='서울역'))
-            self.assertEqual(response.data['sections'][0]['title'], '서울역에서 부산역까지 (시외 이동)')
-            self.assertEqual(response.data['notes'][0],
-                             "부산역에서 축제장까지는 '부산역에서 부산 빛축제 가는 방법'처럼 다시 물어봐 주세요.")
+            sections = response.data['sections']
+            self.assertEqual([s['title'] for s in sections[:2]],
+                             ['서울역에서 시외 이동', '부산역에서 축제장까지 (빠른 순)'])  # 도착역에서 축제장까지 이어서
+            self.assertEqual(sections[1]['items'], local['items'])
+            self.assertEqual(transit.call_args_list[1].args[0], station)
+            self.assertEqual(response.data['notes'], [search.NOTE_ODSAY])
         with mock.patch('assistant.nearby.places', return_value=[]), \
                 mock.patch('assistant.nearby.geocode', return_value=origin), \
                 mock.patch('assistant.nearby.transit_paths', return_value=None):  # ODsay 실패 → 지하철 안내
@@ -643,14 +681,20 @@ class NearbyTest(SimpleTestCase):
 
     def test_transit_paths_intercity_walk_error(self):
         data = {'result': {'searchType': 1, 'path': [
-            {'pathType': 11, 'info': {'totalTime': 138, 'totalPayment': 54400, 'lastEndStation': '부산'},
-             'subPath': [{'trafficType': 4, 'startName': '서울', 'endName': '부산'}]},
-            {'pathType': 11, 'info': {'totalTime': 150, 'totalPayment': 54400, 'lastEndStation': '부산'},
+            {'pathType': 11, 'info': {'totalTime': 138, 'totalPayment': 54400},
+             'subPath': [{'trafficType': 4, 'startName': '서울', 'endName': '부산',
+                          'endX': 129.042217, 'endY': 35.115209}]},
+            {'pathType': 11, 'info': {'totalTime': 150, 'totalPayment': 54400},
              'subPath': [{'trafficType': 4, 'startName': '서울', 'endName': '부산'}]},  # 같은 구간은 하나만
+            {'pathType': 20, 'info': {'totalTime': 160, 'totalPayment': 40000},
+             'subPath': [{'trafficType': 4, 'startName': '서울', 'endName': '오송'},
+                         {'trafficType': 6, 'startName': '오송', 'endName': '부산종합버스터미널'}]},
         ]}}
         found, _ = self.odsay(data)
-        self.assertEqual(found, {'kind': 'intercity', 'end': '부산',
-                                 'items': [{'name': '열차', 'info': '138분 · 54,400원', 'detail': '서울 → 부산'}]})
+        self.assertEqual(found, {'kind': 'intercity', 'end': {'name': '부산역', 'lat': 35.115209, 'lng': 129.042217},
+                                 'items': [{'name': '열차', 'info': '138분 · 54,400원', 'detail': '서울역 → 부산역'},
+                                           {'name': '열차 → 시외버스', 'info': '160분 · 40,000원',
+                                            'detail': '서울역 → 오송역, 오송 → 부산종합버스터미널'}]})
         caches['nearby'].clear()
         found, _ = self.odsay({'error': {'msg': '출, 도착지가 700m이내입니다.', 'code': '-98'}})
         self.assertEqual(found['kind'], 'walk')
